@@ -1,0 +1,16 @@
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Controller & success & collision & drop & timeout & invalid slip & misaligned \\
+\midrule
+Nominal & 46.0 & 43.0 & 3.5 & 0.5 & 7.0 & 47.0 \\
+Fixed transform & 52.5 & 40.5 & 0.0 & 0.0 & 7.0 & 16.5 \\
+EMA, no giver reference & 92.0 & 1.5 & 0.0 & 0.0 & 6.5 & 1.0 \\
+One-shot calibration & 90.0 & 4.5 & 0.0 & 0.0 & 5.5 & 0.5 \\
+Tracking & 92.0 & 1.5 & 0.0 & 0.0 & 6.5 & 1.0 \\
+Calibrated + 4\,mm constant & 94.5 & 0.0 & 0.0 & 0.0 & 5.5 & 4.5 \\
+\midrule
+\quad + feed-forward PPO & 93.9 & 0.7 & 0.0 & 0.0 & 5.4 & 0.4 \\
+\quad + history PPO & 92.9 & 0.3 & 0.0 & 0.0 & 6.8 & 65.6 \\
+\quad + repeated-frame PPO & 94.2 & 0.0 & 0.0 & 0.0 & 5.8 & 0.1 \\
+\bottomrule
+\end{tabular}

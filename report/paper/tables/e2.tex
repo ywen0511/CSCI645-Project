@@ -1,0 +1,16 @@
+\begin{tabular}{@{}lrrrrrrrrrrrrr@{}}
+\toprule
+ & & & \multicolumn{3}{c}{bias (mm)} & \multicolumn{3}{c}{noise (mm)} & \multicolumn{3}{c}{delay (steps)} & \multicolumn{2}{c}{mixed} \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}\cmidrule(lr){13-14}
+Controller & clean & phys. & 2 & 5 & 10 & 1 & 2 & 4 & 1 & 2 & 4 & ID & OOD \\
+\midrule
+Nominal & 100.0 & 71.0 & 71.0 & 71.5 & 71.0 & 70.0 & 71.0 & 70.0 & 70.5 & 71.0 & 71.0 & 70.5 & 71.0 \\
+Geometry, raw measurement & 100.0 & 100.0 & 100.0 & 100.0 & 67.0 & 25.0 & 0.5 & 0.0 & 100.0 & 100.0 & 100.0 & 0.0 & 0.0 \\
+Geometry, EMA filter & 100.0 & 100.0 & 100.0 & 100.0 & 67.5 & 100.0 & 100.0 & 99.5 & 100.0 & 100.0 & 100.0 & 100.0 & 96.0 \\
+Geometry, giver kinematics & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 \\
+\quad + feed-forward PPO & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 \\
+\quad + history PPO & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 \\
+\quad + repeated-frame PPO & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 \\
+Residual-only history PPO & 100.0 & 68.9 & 68.7 & 68.6 & 68.7 & 68.8 & 68.7 & 68.4 & 68.8 & 68.4 & 68.3 & 68.7 & 68.8 \\
+\bottomrule
+\end{tabular}

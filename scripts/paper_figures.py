@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Figures for the conference-style final report (report/paper) and the final talk (report/talk).
 
-Every plotted number is read from the audited value files (results/v5/report_values.json,
-results/v4/report_values.json); nothing is typed in by hand.
+Every plotted number is read from the audited result files (results/v2 summaries and
+results/v3, v4, v5 report_values.json); nothing is typed in by hand.
 
-    python scripts/paper_figures.py                       # plots -> report/paper/figures
+    python scripts/paper_figures.py                       # paper plots -> report/paper/figures
+    python scripts/paper_figures.py --talk                # also the talk figures -> report/talk/figures
     python scripts/paper_figures.py --videos <dir>        # also crops the Fig. 1 frames from the v5.0.0 videos
 """
 from __future__ import annotations
@@ -23,6 +24,9 @@ OUT = ROOT / "report/paper/figures"
 V5 = json.loads((ROOT / "results/v5/report_values.json").read_text())
 V4 = json.loads((ROOT / "results/v4/report_values.json").read_text())
 V4 = V4.get("values", V4)
+V3 = json.loads((ROOT / "results/v3/report_values.json").read_text())
+V3 = V3.get("values", V3)
+V5 = V5.get("values", V5)
 
 BLUE, ORANGE, AQUA, GRAY = "#2a78d6", "#eb6834", "#1baf7a", "#8a8984"
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
@@ -43,7 +47,7 @@ def style(fs: float = 8.0, sans: bool = False):
         "savefig.bbox": "tight", "savefig.pad_inches": 0.02})
 
 
-# ---------------------------------------------------------------- Fig. 3: Study A offset sweep
+# ---------------------------------------------------------------- E3 ablation offset sweep (talk)
 def study_a(path: Path, width=3.45, height=1.75, fs=8.0):
     style(fs)
     conds = ["clean", "grasp_2mm", "grasp_5mm", "grasp_10mm", "grasp_15mm"]
@@ -69,7 +73,7 @@ def study_a(path: Path, width=3.45, height=1.75, fs=8.0):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------- Fig. 4: paired differences under slip
+# ---------------------------------------------------------------- E4 paired differences (talk)
 def b_ci(key: str, level: str):
     return val(V5, key), val(V5, f"{key}.{level}")
 
@@ -127,7 +131,7 @@ def contrasts(path: Path, width=3.45, height=2.35, fs=8.0, keep=None, xlim=(-4.5
     plt.close(fig)
 
 
-# ---------------------------------------------------------------- Fig. 5: late-training collapse per seed
+# ---------------------------------------------------------------- late-training collapse per seed (talk)
 def seeds(path: Path, width=3.45, height=1.45, fs=8.0):
     style(fs)
     sel = [float(x) for x in V5["b.seeds.slip_robust_history.selected.slip_mixed_id"]["text"].split(" / ")]
@@ -175,7 +179,7 @@ def frames(videos: Path):
             Image.fromarray(f).crop(CROP).save(OUT / f"frame_{want[i]}.png", optimize=True)
 
 
-# ---------------------------------------------------------------- Fig. 4: slip mechanism (development probe)
+# ---------------------------------------------------------------- slip mechanism (development probe)
 def slip_mechanism(traces: dict, path: Path, width=3.45, height=1.55, fs=8.0):
     """Same case selection as scripts/v5_figures.py:slip_mechanism, paper styling."""
     import numpy as np
@@ -215,6 +219,428 @@ def slip_mechanism(traces: dict, path: Path, width=3.45, height=1.55, fs=8.0):
     fig.savefig(path)
     plt.close(fig)
     return shown
+
+
+# ================================================================ claim-ordered paper figures (R1-R4)
+DROP_C, OTHER_C = "#3d3c3a", "#d6d4ce"
+
+
+def txt(d: dict, key: str) -> str:
+    v = d[key]
+    return v["text"] if isinstance(v, dict) else str(v)
+
+
+def num(d: dict, key: str) -> float:
+    return float(txt(d, key).replace("−", "-").split()[0].replace("pp", ""))
+
+
+def v2_entries():
+    import csv
+    return {(r["entry"], r["condition_or_group"]): r
+            for r in csv.DictReader(open(ROOT / "results/v2/summary/metrics_per_entry.csv"))}
+
+
+def v2_methods():
+    import csv
+    return {(r["method"], r["role"], r["condition_or_group"]): r
+            for r in csv.DictReader(open(ROOT / "results/v2/summary/metrics_per_method.csv"))}
+
+
+def v2_outcome(entry: str, group: str = "all"):
+    """Exclusive terminal reasons (% of scheduled): success, collision, drop, other."""
+    r = v2_entries()[(entry, group)]
+    n = int(r["scheduled"])
+    t = json.loads(r["terminal_reasons"])
+    s, c, d = (100 * t.get(k, 0) / n for k in ("success", "prohibited_collision", "drop"))
+    return s, c, d, 100 - s - c - d
+
+
+def v5_taxonomy():
+    """Rows of the audited E4 terminal-outcome table (slip_mixed_id)."""
+    rows = {}
+    for line in txt(V5, "table.b.taxonomy").splitlines()[2:]:
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        rows[cells[0]] = [float(x) for x in cells[1:7]]  # success, collision, drop, timeout, invalid reset, invalid slip
+    return rows
+
+
+def outcomes(path: Path, width=3.45, height=2.75, fs=8.0):
+    """Fig. 2: terminal outcomes. (a) E1 factorial (gate x alignment, 1.5 cm bound); (b) E4 slip mixture."""
+    style(fs)
+    tax = v5_taxonomy()
+    e1 = [("no module", v2_outcome("ablation_1p5cm_none")),
+          ("release gate only", v2_outcome("ablation_1p5cm_G")),
+          ("alignment only", v2_outcome("ablation_1p5cm_A")),
+          ("gate + alignment", v2_outcome("ablation_1p5cm_AG"))]
+    def e4(name):
+        s, c, d, t, ir, isl = tax[name]
+        return s, c, d, t + ir + isl
+    e4rows = [("nominal", e4("nominal")), ("fixed transform", e4("fixed-transform geometry")),
+              ("one-shot calibration", e4("one-shot calibrated geometry (parent)")),
+              ("tracking", e4("tracking geometry (= geometry_best)"))]
+    fig, axes = plt.subplots(2, 1, figsize=(width, height), sharex=True,
+                             gridspec_kw={"hspace": 0.62})
+    cats = [("success", BLUE), ("collision", ORANGE), ("drop", DROP_C), ("other", OTHER_C)]
+    for ax, rows, title in [(axes[0], e1, "(a) E1 pose and timing: module ablation"),
+                            (axes[1], e4rows, "(b) E4 in-grasp slip: grasp-frame estimate")]:
+        for i, (lab, vals) in enumerate(rows):
+            y = len(rows) - 1 - i
+            left = 0
+            for (cname, col), v in zip(cats, vals):
+                ax.barh(y, v, left=left, height=0.66, color=col, edgecolor="white", lw=0.8, zorder=2)
+                if cname in ("collision", "drop") and v >= 3:
+                    ax.text(left + v / 2, y, f"{v:.0f}", ha="center", va="center", fontsize=fs - 1.5,
+                            color="white", zorder=3)
+                left += v
+            ax.text(-1.5, y, lab, ha="right", va="center", fontsize=fs - 0.5)
+        ax.set_yticks([])
+        ax.spines["left"].set_visible(False)
+        ax.set_xlim(0, 100)
+        ax.set_title(title, fontsize=fs, loc="left", x=-0.42, pad=3)
+        ax.grid(axis="x", color=GRID, lw=0.6)
+        ax.set_axisbelow(True)
+    axes[1].set_xlabel("held-out episodes (%)")
+    h = [plt.Rectangle((0, 0), 1, 1, color=c) for _, c in cats]
+    axes[0].legend(h, [c for c, _ in cats], loc="lower center", bbox_to_anchor=(0.32, 1.2), ncol=4, frameon=False,
+                   handlelength=1.0, handletextpad=0.35, columnspacing=0.9, fontsize=fs - 0.5)
+    fig.savefig(path)
+    plt.close(fig)
+    return e1, e4rows
+
+
+def residual_rows():
+    m = v2_methods()
+    e1 = v2_entries()
+    rate = lambda e: 100 * int(e1[(e, "all")]["n_success"]) / int(e1[(e, "all")]["scheduled"])  # noqa: E731
+    sel = lambda meth: 100 * float(m[(meth, "selected", "all")]["success_mean"])  # noqa: E731
+    v4 = lambda k: float(txt(V4, k))  # noqa: E731
+    b = lambda k: float(txt(V5, k))  # noqa: E731
+    return [
+        ("E1, nominal parent", rate("nominal"), sel("residual"), rate("const_nominal")),
+        ("E1, geometry parent", rate("geometry_1p5cm"), sel("combined"), rate("const_geometry_1p5cm")),
+        ("E3, calibrated (mixed)", v4("succ.geometry_calibrated.baseline.mixed_id"),
+         v4("succ.combined_robust_ff.selected.mixed_id"), v4("succ.best_constant_geometry.baseline.mixed_id")),
+        ("E4, one-shot (slip ID)", b("b.succ.geometry_calibrated.baseline.slip_mixed_id"),
+         b("b.succ.slip_robust_ff.selected.slip_mixed_id"), b("b.succ.best_constant_geometry.baseline.slip_mixed_id")),
+        ("E4, one-shot (slip OOD)", b("b.succ.geometry_calibrated.baseline.slip_mixed_ood"),
+         b("b.succ.slip_robust_ff.selected.slip_mixed_ood"), b("b.succ.best_constant_geometry.baseline.slip_mixed_ood")),
+    ]
+
+
+def residual_vs_constant(path: Path, width=3.45, height=3.35, fs=8.0):
+    """Fig. 5: (a) parent vs learned residual vs tuned constant; (b, c) E1 success versus start-pose error."""
+    style(fs)
+    rows = residual_rows()
+    fig = plt.figure(figsize=(width, height))
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.45, 1.0], hspace=0.62, wspace=0.3)
+    ax = fig.add_subplot(gs[0, :])
+    for i, (lab, p, r, c) in enumerate(rows):
+        y = len(rows) - 1 - i
+        lo, hi = min(p, r, c), max(p, r, c)
+        ax.plot([lo, hi], [y, y], color=GRID, lw=3.0, solid_capstyle="round", zorder=1)
+        ax.plot([p], [y], "o", ms=5.5, mfc="white", mec=GRAY, mew=1.3, zorder=3)
+        ax.plot([c], [y], "D", ms=5.0, color=BLUE, mec="white", mew=0.6, zorder=4)
+        ax.plot([r], [y], "o", ms=5.5, color=ORANGE, mec="white", mew=0.6, zorder=5)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0] for r in rows][::-1])
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    ax.set_xlim(60, 101)
+    ax.set_xlabel("held-out success (%)")
+    ax.grid(axis="x", color=GRID, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.set_title("(a) all regimes", loc="left", fontsize=fs, x=-0.42, pad=14)
+    h = [plt.Line2D([], [], marker="o", ls="none", mfc="white", mec=GRAY, mew=1.3, ms=5.5, label="parent"),
+         plt.Line2D([], [], marker="o", ls="none", color=ORANGE, ms=5.5, label="+ learned residual"),
+         plt.Line2D([], [], marker="D", ls="none", color=BLUE, ms=5.0, label="+ tuned constant")]
+    ax.legend(handles=h, loc="lower center", bbox_to_anchor=(0.32, 1.0), ncol=3, frameon=False,
+              handletextpad=0.2, columnspacing=0.8)
+    # (b, c) E1 position-only perturbations
+    ent = v2_entries()
+    meth = v2_methods()
+    e = lambda k, c: 100 * int(ent[(k, c)]["n_success"]) / int(ent[(k, c)]["scheduled"])  # noqa: E731
+    lm = lambda k, c: 100 * float(meth[(k, "selected", c)]["success_mean"])  # noqa: E731
+    conds = ["clean", "position_1cm", "position_2cm", "position_3cm"]
+    kw = dict(lw=1.4, ms=3.8, mec="white", mew=0.6)
+    for j, (parent, learned, const, title) in enumerate([("nominal", "residual", "const_nominal", "(b) E1, nominal parent"),
+                                                         ("geometry_1p5cm", "combined", "const_geometry_1p5cm",
+                                                          "(c) E1, geometry parent")]):
+        ax = fig.add_subplot(gs[1, j])
+        ax.plot(range(4), [e(parent, c) for c in conds], "-o", color=GRAY, **kw)
+        ax.plot(range(4), [e(const, c) for c in conds], "-D", color=BLUE, **kw)
+        ax.plot(range(4), [lm(learned, c) for c in conds], "-o", color=ORANGE, **kw)
+        ax.set_xticks(range(4))
+        ax.set_xlabel("start-pose error (cm)")
+        ax.set_ylim(20, 104)
+        ax.grid(axis="y", color=GRID, lw=0.6)
+        ax.set_axisbelow(True)
+        ax.set_title(title, loc="left", fontsize=fs)
+        if j == 0:
+            ax.set_ylabel("success (%)")
+    fig.savefig(path)
+    plt.close(fig)
+    return rows
+
+
+def memory_rows():
+    e3_ff = parse_pp(txt(V4, "eff.combined_robust_history-combined_robust_ff.selected.mixed_id").split(" [")[0]
+                     + " pp [" + txt(V4, "eff.combined_robust_history-combined_robust_ff.selected.mixed_id.fw").strip("[]") + "]")
+    e3_c = parse_pp(txt(V4, "eff.combined_robust_history-best_constant_geometry.selected.mixed_id").split(" [")[0]
+                    + " pp [" + txt(V4, "eff.combined_robust_history-best_constant_geometry.selected.mixed_id.fw").strip("[]") + "]")
+    b1 = (num(V5, "b.B1"), tuple(float(x) for x in txt(V5, "b.B1.ci975").replace("−", "-").strip("[]").split(", ")))
+    b2 = (num(V5, "b.B2"), tuple(float(x) for x in txt(V5, "b.B2.ci975").replace("−", "-").strip("[]").split(", ")))
+    bnd = parse_pp(txt(V4, "eff.combined_robust_history-best_constant_geometry.selected.boundary_x_minus_7").replace(" [", " pp [", 1))
+    return [("E3  history $-$ feed-forward", *e3_ff), ("E3  history $-$ best constant", *e3_c),
+            ("E4  history $-$ feed-forward", *b1), ("E4  history $-$ tracking", *b2),
+            ("E3  history $-$ parent, $x{=}{-}7$ mm", *bnd)]
+
+
+def learning_curves(path: Path, width=7.0, height=1.9, fs=8.0):
+    """Appendix: E1 training success; E3 and E4 validation success of every candidate checkpoint."""
+    import csv
+    from collections import defaultdict
+
+    import numpy as np
+
+    style(fs)
+    fig, axes = plt.subplots(1, 3, figsize=(width, height), gridspec_kw={"wspace": 0.28})
+    # (a) E1 training-episode success, mean of three seeds, 10-iteration moving average
+    rows = list(csv.DictReader(open(ROOT / "results/v2/summary/learning_curves.csv")))
+    by = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        if int(r["episodes"]) > 0:
+            by[r["method"]][int(r["transitions"])].append(int(r["train_success"]) / int(r["episodes"]))
+    for meth, lab, col in [("residual", "nominal + residual", ORANGE), ("combined", "geometry + residual", BLUE),
+                           ("combined_no_phase", "geometry + residual, no phase", AQUA)]:
+        xs = sorted(by[meth])
+        ys = np.array([np.mean(by[meth][x]) for x in xs])
+        k = 10
+        ys = np.convolve(ys, np.ones(k) / k, mode="valid")
+        axes[0].plot(np.array(xs[k - 1:]) / 1e6, 100 * ys, color=col, lw=1.3, label=lab)
+    axes[0].set_title("(a) E1 training episodes", fontsize=fs, loc="left")
+    axes[0].set_ylabel("success (%)")
+    # (b) E3 and (c) E4 validation success per candidate, seed mean with per-seed range
+    for ax, d, profiles, title in [
+        (axes[1], "results/v4/selection", [("combined_robust_ff", "feed-forward", BLUE),
+                                           ("combined_robust_history", "history", ORANGE),
+                                           ("combined_robust_repeat", "repeated frame", AQUA)], "(b) E3 validation"),
+        (axes[2], "results/v5/slip/selection", [("slip_robust_ff", "feed-forward", BLUE),
+                                                ("slip_robust_history", "history", ORANGE),
+                                                ("slip_robust_repeat", "repeated frame", AQUA)], "(c) E4 validation")]:
+        for prof, lab, col in profiles:
+            curves = []
+            for f in sorted((ROOT / d).glob(f"{prof}_s*.json")):
+                j = json.loads(f.read_text())
+                curves.append([(c["transitions"], 100 * c["success_rate"]) for c in j["candidates"]])
+            xs = np.array([t for t, _ in curves[0]]) / 1e6
+            ys = np.array([[v for _, v in c] for c in curves])
+            ax.fill_between(xs, ys.min(0), ys.max(0), color=col, alpha=0.15, lw=0)
+            ax.plot(xs, ys.mean(0), color=col, lw=1.3, marker="o", ms=2.5, label=lab)
+        ax.set_title(title, fontsize=fs, loc="left")
+    for ax in axes:
+        ax.set_xlabel("transitions (M)")
+        ax.grid(axis="y", color=GRID, lw=0.6)
+        ax.set_axisbelow(True)
+        ax.set_xlim(0, 10.3)
+    axes[0].set_ylim(0, 102)
+    axes[1].set_ylim(60, 101)
+    axes[2].set_ylim(60, 101)
+    axes[0].legend(loc="lower right", frameon=False, fontsize=fs - 1.5, handlelength=1.4)
+    axes[2].legend(loc="lower right", frameon=False, fontsize=fs - 1.5, handlelength=1.4)
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def regime_panels(path: Path, width=7.16, height=2.25, fs=8.0):
+    """Fig. 3: success versus the size of the uncertainty, one panel per regime, same color code."""
+    style(fs)
+    ent = v2_entries()
+    e1 = lambda e, c: 100 * int(ent[(e, c)]["n_success"]) / int(ent[(e, c)]["scheduled"])  # noqa: E731
+    fig, axes = plt.subplots(1, 4, figsize=(width, height), gridspec_kw={"wspace": 0.32})
+    kw = dict(lw=1.5, ms=4.0, mec="white", mew=0.7, zorder=3)
+    # (a) E1: position-only and joint perturbations, gate only vs gate + alignment
+    xs = [0, 1, 2, 3]
+    for ent_name, col, lab in [("ablation_1p5cm_G", GRAY, "gate only"), ("ablation_1p5cm_AG", BLUE, "+ alignment")]:
+        pos = [e1(ent_name, "clean")] + [e1(ent_name, f"position_{k}cm") for k in (1, 2, 3)]
+        jt = [e1(ent_name, "clean")] + [(e1(ent_name, f"joint_early_{k}cm_{t}") + e1(ent_name, f"joint_late_{k}cm_{t}")) / 2
+                                        for k, t in ((1, "015"), (2, "030"), (3, "045"))]
+        axes[0].plot(xs, pos, "-o", color=col, label=lab, **kw)
+        axes[0].plot(xs, jt, "--s", color=col, **kw)
+    axes[0].set_xticks(xs)
+    axes[0].set_xlabel("start-pose error (cm)")
+    axes[0].set_title("(a) E1 pose, timing", loc="left", fontsize=fs)
+    axes[0].text(3.05, 14, "solid: pose only\ndashed: pose + timing", ha="right", va="bottom", fontsize=fs - 1.5, color=INK2)
+    # (b) E2: noise and bias, raw vs filtered vs giver kinematics
+    for key, col, lab in [("geometry_raw", GRAY, "raw measurement"), ("geometry_filtered", AQUA, "EMA filter"),
+                          ("geometry_giver", BLUE, "giver kinematics")]:
+        g = lambda c: float(txt(V3, f"succ.{key}.baseline.{c}"))  # noqa: E731
+        axes[1].plot([0, 1, 2, 4], [g("clean")] + [g(f"noise_{k}mm") for k in (1, 2, 4)], "-o", color=col, label=lab, **kw)
+        axes[1].plot([0, 2, 5, 10], [g("clean")] + [g(f"bias_{k}mm") for k in (2, 5, 10)], "--s", color=col, **kw)
+    axes[1].set_xlabel("sensor error (mm)")
+    axes[1].set_title("(b) E2 sensing", loc="left", fontsize=fs)
+    axes[1].text(10.2, 14, "solid: noise\ndashed: bias", ha="right", va="bottom", fontsize=fs - 1.5, color=INK2)
+    # (c) E3: in-grasp offset, fixed vs calibrated (matched ablation, 25 mm bound)
+    xs3 = [0, 2, 5, 10, 15]
+    conds = ["clean", "grasp_2mm", "grasp_5mm", "grasp_10mm", "grasp_15mm"]
+    for cfg, col, lab in [("ema0p2_fixed_a25", GRAY, "fixed transform"), ("ema0p2_cal050_a25", BLUE, "0.5 s calibration")]:
+        axes[2].plot(xs3, [float(txt(V5, f"a.succ.{cfg}.{c}")) for c in conds], "-o", color=col, label=lab, **kw)
+    axes[2].set_xticks(xs3)
+    axes[2].set_xlabel("in-grasp offset (mm)")
+    axes[2].set_title("(c) E3 unknown offset", loc="left", fontsize=fs)
+    # (d) E4: slip, fixed vs one-shot vs tracking
+    c4 = ["static_mixed_id", "slip_mixed_id", "slip_mixed_ood"]
+    for key, col, lab in [("geometry_fixed", GRAY, "fixed transform"), ("geometry_calibrated", AQUA, "one-shot calibration"),
+                          ("geometry_tracking", BLUE, "tracking")]:
+        ys = [float(txt(V5, f"b.succ.{key}.baseline.{c}")) for c in c4]
+        axes[3].plot([0, 1, 2], ys, "-o", color=col, label=lab, **kw)
+    axes[3].set_xticks([0, 1, 2])
+    axes[3].set_xticklabels(["no slip", "slip ID", "slip OOD"])
+    axes[3].set_xlim(-0.3, 2.3)
+    axes[3].set_xlabel("offset + sensing mixture")
+    axes[3].set_title("(d) E4 in-grasp slip", loc="left", fontsize=fs)
+    for ax in axes:
+        ax.set_ylim(-4, 104)
+        ax.set_yticks([0, 25, 50, 75, 100])
+        ax.grid(axis="y", color=GRID, lw=0.6)
+        ax.set_axisbelow(True)
+        ax.legend(loc="lower left", frameon=False, fontsize=fs - 1.5, handlelength=1.6, borderaxespad=0.1,
+                  labelspacing=0.25)
+    axes[0].set_ylabel("held-out success (%)")
+    axes[1].legend(loc="center left", bbox_to_anchor=(0.0, 0.42), frameon=False, fontsize=fs - 1.5, handlelength=1.6,
+                   labelspacing=0.25)
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def memory_wide(path: Path, width=7.16, height=2.0, fs=8.0):
+    """Fig. 5 (full width): (a) history contrasts, (b) per-seed collapse, (c) E4 validation curves."""
+    import numpy as np
+
+    style(fs)
+    fig = plt.figure(figsize=(width, height))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.35, 1.0, 1.0], wspace=0.55)
+    ax = fig.add_subplot(gs[0])
+    rows = memory_rows()
+    xmin, xmax = -6.0, 6.5
+    for i, (lab, d, (lo, hi)) in enumerate(rows):
+        y = len(rows) - 1 - i
+        if d < xmin:
+            ax.annotate("", xy=(xmin + 0.1, y), xytext=(xmin + 2.2, y),
+                        arrowprops=dict(arrowstyle="-|>", color=ORANGE, lw=1.4, mutation_scale=8))
+            ax.text(xmin + 2.5, y, f"{d:+.1f}".replace("-", "\u2212"), va="center", ha="left", fontsize=fs - 1, color=ORANGE)
+            continue
+        ax.plot([lo, hi], [y, y], color=GRAY, lw=1.6, solid_capstyle="round", zorder=2)
+        ax.plot([d], [y], "o", ms=4.5, color=INK2, mec="white", mew=0.6, zorder=3)
+    ax.axvline(0, color=INK2, lw=0.7, zorder=1)
+    ax.axhline(0.5, color=GRID, lw=0.8)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0].replace("history $-$ parent, $x{=}{-}7$ mm", "history $-$ parent, $x{=}{-}7$")
+                        for r in rows][::-1], fontsize=fs - 1)
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(-0.6, len(rows) - 0.4)
+    ax.set_xticks(range(-6, 7, 3))
+    ax.set_xticklabels([f"{t:+d}".replace("-", "\u2212") if t else "0" for t in range(-6, 7, 3)])
+    ax.set_xlabel("paired difference (pp)")
+    ax.grid(axis="x", color=GRID, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.set_title("(a) history contrasts", loc="left", fontsize=fs, x=-0.9)
+    # (b) seeds
+    ax = fig.add_subplot(gs[1])
+    sel = [float(x) for x in txt(V5, "b.seeds.slip_robust_history.selected.slip_mixed_id").split(" / ")]
+    fin = [float(x) for x in txt(V5, "b.seeds.slip_robust_history.final.slip_mixed_id").split(" / ")]
+    for i, (a, b) in enumerate(zip(sel, fin)):
+        y = 4 - i
+        ax.plot([b, a], [y, y], color=GRID, lw=2.2, zorder=1, solid_capstyle="round")
+        ax.plot([a], [y], "o", ms=4.5, color=BLUE, mec="white", mew=0.6, zorder=3)
+        ax.plot([b], [y], "o", ms=4.5, color=ORANGE, mec="white", mew=0.6, zorder=3)
+    ax.set_yticks(range(5))
+    ax.set_yticklabels([f"seed {k}" for k in range(1, 6)][::-1], fontsize=fs - 1)
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("E4 success, slip ID (%)")
+    ax.grid(axis="x", color=GRID, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.set_title("(b) history policy per seed", loc="left", fontsize=fs, x=-0.32)
+    h = [plt.Line2D([], [], marker="o", color=BLUE, ls="none", ms=4.5, label="selected"),
+         plt.Line2D([], [], marker="o", color=ORANGE, ls="none", ms=4.5, label="final")]
+    ax.legend(handles=h, loc="center left", bbox_to_anchor=(0.0, 0.47), frameon=False, fontsize=fs - 1.5,
+              handletextpad=0.2, borderaxespad=0.1)
+    # (c) E4 validation curves
+    ax = fig.add_subplot(gs[2])
+    for prof, lab, col in [("slip_robust_ff", "feed-forward", BLUE), ("slip_robust_history", "history", ORANGE),
+                           ("slip_robust_repeat", "repeated frame", AQUA)]:
+        curves = []
+        for f in sorted((ROOT / "results/v5/slip/selection").glob(f"{prof}_s*.json")):
+            j = json.loads(f.read_text())
+            curves.append([(c["transitions"], 100 * c["success_rate"]) for c in j["candidates"]])
+        xs = np.array([t for t, _ in curves[0]]) / 1e6
+        ys = np.array([[v for _, v in c] for c in curves])
+        ax.fill_between(xs, ys.min(0), ys.max(0), color=col, alpha=0.15, lw=0)
+        ax.plot(xs, ys.mean(0), color=col, lw=1.3, marker="o", ms=2.2, label=lab)
+    ax.set_xlim(0, 10.3)
+    ax.set_ylim(0, 102)
+    ax.set_xlabel("transitions (M)")
+    ax.set_ylabel("validation success (%)")
+    ax.grid(axis="y", color=GRID, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.legend(loc="lower left", frameon=False, fontsize=fs - 1.5, handlelength=1.3, borderaxespad=0.1)
+    ax.set_title("(c) E4 validation", loc="left", fontsize=fs)
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def e3_heatmap(path: Path, width=3.45, height=2.15, fs=8.0):
+    """Fig.: E3 held-out success of every controller on the four main conditions (annotated heatmap)."""
+    import numpy as np
+    from matplotlib.colors import LinearSegmentedColormap
+
+    style(fs)
+    rows = [("nominal", "succ.nominal.baseline"), ("fixed transform", "succ.geometry_fixed.baseline"),
+            ("EMA, no giver ref.", "succ.geometry_ema.baseline"), ("calibrated (ours)", "succ.geometry_calibrated.baseline"),
+            ("  + feed-forward PPO", "succ.combined_robust_ff.selected"),
+            ("  + history PPO", "succ.combined_robust_history.selected"),
+            ("  + repeated-frame PPO", "succ.combined_robust_repeat.selected"),
+            ("residual-only PPO", "succ.residual_robust_history.selected")]
+    cols = [("grasp_15mm", "15 mm"), ("mixed_id", "mixed ID"), ("mixed_ood", "mixed OOD"),
+            ("boundary_x_minus_7", "$x{=}{-}7$ mm")]
+    M = np.array([[float(txt(V4, f"{k}.{c}")) for c, _ in cols] for _, k in rows])
+    cmap = LinearSegmentedColormap.from_list("seq", ["#f4f3ef", "#a9c8ee", BLUE, "#123f78"])
+    fig, ax = plt.subplots(figsize=(width, height))
+    ax.imshow(M, cmap=cmap, vmin=0, vmax=100, aspect="auto")
+    for i in range(M.shape[0]):
+        for j in range(M.shape[1]):
+            v = M[i, j]
+            ax.text(j, i, f"{v:.1f}", ha="center", va="center", fontsize=fs - 0.5,
+                    color="white" if v >= 75 else INK)
+    ax.set_xticks(range(len(cols)))
+    ax.set_xticklabels([c for _, c in cols])
+    ax.xaxis.tick_top()
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r for r, _ in rows])
+    ax.tick_params(length=0)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    ax.set_xticks(np.arange(-0.5, len(cols)), minor=True)
+    ax.set_yticks(np.arange(-0.5, len(rows)), minor=True)
+    ax.grid(which="minor", color="white", lw=1.5)
+    ax.tick_params(which="minor", length=0)
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def paper(out: Path):
+    vals = {}
+    vals["outcomes"] = outcomes(out / "outcomes.pdf")
+    regime_panels(out / "regime_panels.pdf")
+    vals["residual"] = residual_vs_constant(out / "residual_constant.pdf")
+    vals["memory"] = memory_rows()
+    memory_wide(out / "memory_wide.pdf")
+    e3_heatmap(out / "e3_heatmap.pdf")
+    learning_curves(out / "learning_curves.pdf")
+    return vals
 
 
 # ---------------------------------------------------------------- talk figures (report/talk/figures)
@@ -268,12 +694,13 @@ def main():
     ap.add_argument("--probe-traces", type=Path,
                     help="development/probe/mechanisms_r2/traces/calibrated_M6.json from raw-development.tar.gz")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--talk", action="store_true", help="also regenerate the talk figures (report/talk/figures)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    study_a(a.out / "study_a_sweep.pdf")
-    contrasts(a.out / "slip_contrasts.pdf")
-    seeds(a.out / "history_seeds.pdf")
-    talk(ROOT / "report/talk/figures")
+    for name, v in paper(a.out).items():
+        print(name, json.dumps(v, default=str))
+    if a.talk:
+        talk(ROOT / "report/talk/figures")
     if a.probe_traces:
         slip_mechanism(json.loads(a.probe_traces.read_text()), a.out / "slip_mechanism.pdf")
     if a.videos:
