@@ -371,7 +371,7 @@ Predicting the bar from the giver's kinematics bypasses the corruption and reach
 fixed model reaches 0.0\% at 15\,mm and 70.5\% on the mixed condition. The 0.5\,s calibration of \cref{eq:calib}
 raises these to 93.0\% and 100.0\%. The two primary contrasts are +93.0\pp{} \ci{+88.5}{+96.5} and +29.5\pp{}
 \ci{+22.5}{+36.5}. Calibration holds at every offset, while the fixed model collapses beyond 5\,mm. The full E3 suite
-agrees: calibration lifts the fixed model from 5.5\% to 94.5\% at 15\,mm (\cref{fig:e3}).
+agrees: calibration lifts the fixed model from 5.5\% to 94.5\% at 15\,mm (\cref{fig:e3}; video frames in \cref{fig:scene}).
 
 \textbf{What drives the calibration gain.} The matched ablation varies three settings: the giver reference, the
 alignment bound and a measurement filter. The giver reference carries the gain (+24.8\pp{} on the mixed condition,
@@ -467,6 +467,7 @@ runs; every table and figure is regenerated from the released raw records by scr
 
 \appendices
 \crefalias{section}{appendix}
+\renewcommand{\dbltopfraction}{0.9}\setcounter{dbltopnumber}{4}\raggedbottom
 
 \section{Implementation Details}
 \label{app:impl}
@@ -650,6 +651,25 @@ with the receiver more than 10\,mm off at grasp time.}
 \input{tables/e4_fail.tex}
 \end{table*}
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/scene_frames.pdf}
+\caption{One held-out E3 case at 15\,mm, run by the matched fixed and calibrated controllers of the ablation (frames
+from the released videos~\cite{repo2026}). Both rows face the same physical offset. Top: the fixed grasp model aims at
+the nominal grasp point, and the receiver finger hits the bar end. Bottom: calibration aligns the receiver to the
+estimated grasp point, and the handover succeeds.}
+\label{fig:scene}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/learning_curves.pdf}
+\caption{Learning curves. (a)~E1 training-episode success, mean of three seeds (10-iteration moving average); the
+dips follow curriculum steps. (b,c)~Validation success of every candidate checkpoint in E3 and E4: seed mean (line)
+and range (band).}
+\label{fig:curves}
+\end{figure*}
+
 \section{Supporting Analyses by Finding}
 \label{app:analyses}
 
@@ -671,7 +691,9 @@ the receiver waits at its start pose and after the giver releases. Across 9,600 
 identical between $\alpha=1.0$ and $0.2$.
 
 \textbf{How the fixed model fails.} On \cond{mixed\_id}, the failures of the fixed transform are receiver contacts
-with the bar end. Most failed receivers are misaligned by more than 10\,mm at grasp time.
+with the bar end. Most failed receivers are misaligned by more than 10\,mm at grasp time. \Cref{fig:scene} shows
+one held-out case at 15\,mm. With the fixed model, the receiver finger hits the bar end at 2.25\,s. With
+calibration, the receiver closes around the bar, the gate opens the giver at 3.0\,s, and the handover succeeds.
 
 \textbf{Filtering without the giver reference.} EMA geometry filters the raw measurement and uses no giver reference.
 It is also insensitive to the offset in E3 (99.0\% on \cond{mixed\_id}). It sees the sensor bias directly, however,
@@ -694,15 +716,6 @@ on the injected bias.
 \textbf{Learning curves.} \Cref{fig:curves} shows training and validation success. Feed-forward and repeated-frame
 policies converge and stay stable. The E4 history policy loses validation success late in training, which matches
 the per-seed collapse in \cref{fig:memory}b. History policies degraded late in training in E2 and E3 as well.
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{figures/learning_curves.pdf}
-\caption{Learning curves. (a)~E1 training-episode success, mean of three seeds (10-iteration moving average); the
-dips follow curriculum steps. (b,c)~Validation success of every candidate checkpoint in E3 and E4: seed mean (line)
-and range (band).}
-\label{fig:curves}
-\end{figure*}
 
 \textbf{Mechanism tests in E3.} On a 60-case subset, reversing or removing the history changed few outcomes. A
 constant fitted on each policy's own development records matched or exceeded each history policy.

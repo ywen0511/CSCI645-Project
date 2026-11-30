@@ -179,6 +179,95 @@ def frames(videos: Path):
             Image.fromarray(f).crop(CROP).save(OUT / f"frame_{want[i]}.png", optimize=True)
 
 
+# ---------------------------------------------------------------- appendix: one held-out case, fixed vs calibrated
+SCENE_VIDEOS = {
+    "fixed": "study_a_matched_calibration__ema0p2_fixed_a25__v5cal-heldout-grasp_15mm-0000.mp4",
+    "calibrated": "study_a_matched_calibration__ema0p2_cal050_a25__v5cal-heldout-grasp_15mm-0000.mp4"}
+SCENE_CROP = (290, 128, 730, 318)   # 440 x 190 px of the 960 x 544 video: both grippers and the bar
+SCENE_ZOOM = (453, 193, 603, 258)   # same aspect, 2.9x: bar end and receiver fingers
+SCENE_HIT = (522, 226)              # where the receiver finger meets the bar end in the fixed run (video px)
+
+
+def scene(videos: Path, path: Path, width=7.16, fs=8.0):
+    """Frames of one held-out 15 mm case (Study A / E3); both runs replay their evaluation outcome."""
+    import imageio
+    import numpy as np
+    from matplotlib.patches import Circle, FancyBboxPatch
+
+    style(fs)
+    clips = {}
+    for k, name in SCENE_VIDEOS.items():
+        side = json.loads((videos / name.replace(".mp4", ".json")).read_text())
+        assert side["replay_matches_evaluation"], name
+        reader = imageio.get_reader(str(videos / name), "ffmpeg")
+        clips[k] = ([np.asarray(f) for f in reader], side["replay_outcome"])
+        reader.close()
+    fx, fo = clips["fixed"]
+    cx, co = clips["calibrated"]
+    assert fo["terminal_reason"] == "prohibited_collision" and co["success"]
+    t_hit = (len(fx) - 1) / 20.0                        # 20 fps; the fixed run ends at the collision
+    t_rel, t_end = co["release_command_time_s"], co["completion_time_s"]
+
+    x0, y0, x1, y1 = SCENE_CROP
+    pw, ph = x1 - x0, y1 - y0
+    cols = [("approach", 1.0), ("close (zoomed)", t_hit), ("gate opens giver", t_rel), ("receiver holds alone", 5.0)]
+    lab_w, gap = 0.62, 0.05
+    panel_w = (width - lab_w - 3 * gap) / 4
+    panel_h = panel_w * ph / pw
+    head, vgap = 0.17, 0.06
+    height = head + 2 * panel_h + vgap
+    fig = plt.figure(figsize=(width, height))
+
+    def axes(r, c, span=1):
+        left = lab_w + c * (panel_w + gap)
+        bottom = height - head - (r + 1) * panel_h - r * vgap
+        return fig.add_axes([left / width, bottom / height, (span * panel_w + (span - 1) * gap) / width,
+                             panel_h / height])
+
+    def frame(ax, img, t, zoom=False, tag=None, colour=None, ring=None):
+        cx0, cy0, cx1, cy1 = SCENE_ZOOM if zoom else SCENE_CROP
+        ax.imshow(img[cy0:cy1, cx0:cx1], interpolation="lanczos")
+        ax.set_xticks([]), ax.set_yticks([])
+        for s in ax.spines.values():
+            s.set_visible(True), s.set_color(GRID), s.set_linewidth(0.6)
+        k = (cx1 - cx0) / pw                             # keep labels the same size in zoomed panels
+        ax.text(6 * k, 8 * k, f"{t:.2f} s".replace(".00 s", ".0 s"), va="top", fontsize=fs - 0.5, color=INK,
+                bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.85))
+        if tag:
+            ax.text((cx1 - cx0) - 6 * k, 8 * k, tag, ha="right", va="top", fontsize=fs - 0.5, color="white",
+                    bbox=dict(boxstyle="round,pad=0.2", fc=colour, ec="none"))
+        if ring is not None:
+            ax.add_patch(Circle((ring[0] - cx0, ring[1] - cy0), 8, fill=False, ec=colour, lw=1.2))
+
+    for c, (name, _) in enumerate(cols):
+        fig.text((lab_w + c * (panel_w + gap) + panel_w / 2) / width, 1 - 0.02 / height, name, ha="center",
+                 va="top", fontsize=fs, color=INK2)
+    rows = [("Fixed grasp\nmodel", ORANGE), ("0.5 s\ncalibration", BLUE)]
+    for r, (name, colour) in enumerate(rows):
+        yc = (height - head - r * (panel_h + vgap) - panel_h / 2) / height
+        fig.text(0.02 / width, yc, name, ha="left", va="center", fontsize=fs, color=colour, fontweight="bold",
+                 linespacing=1.15)
+
+    frame(axes(0, 0), fx[20], 1.0)
+    frame(axes(0, 1), fx[-1], t_hit, zoom=True, tag="collision", colour=COLLIDE_C, ring=SCENE_HIT)
+    ax = axes(0, 2, span=2)
+    ax.set_xlim(0, 1), ax.set_ylim(0, 1), ax.axis("off")
+    ax.add_patch(FancyBboxPatch((0.01, 0.06), 0.98, 0.88, boxstyle="round,pad=0,rounding_size=0.06",
+                                fc="#fbeceb", ec=COLLIDE_C, lw=0.7, mutation_aspect=panel_w * 2 / panel_h))
+    ax.plot([0.09], [0.5], marker="X", ms=11, color=COLLIDE_C, mec="white", mew=0.8)
+    ax.text(0.15, 0.5, f"The receiver finger hits the bar end at {t_hit:.2f} s.\n"
+            "The episode ends as a collision.", va="center", fontsize=fs, color=INK, linespacing=1.3)
+
+    frame(axes(1, 0), cx[20], 1.0)
+    frame(axes(1, 1), cx[round(t_hit * 20)], t_hit, zoom=True, tag="aligned", colour=SUCCESS_C)
+    frame(axes(1, 2), cx[round(t_rel * 20)], t_rel)
+    ax = axes(1, 3)
+    frame(ax, cx[100], 5.0, tag=f"success at {t_end:.2f} s", colour=SUCCESS_C)
+    fig.savefig(path, dpi=300, bbox_inches=None, pad_inches=0)
+    plt.close(fig)
+    return {"t_hit": t_hit, "t_release": t_rel, "t_success": t_end}
+
+
 # ---------------------------------------------------------------- slip mechanism (development probe)
 def slip_mechanism(traces: dict, path: Path, width=3.45, height=1.55, fs=8.0):
     """Same case selection as scripts/v5_figures.py:slip_mechanism, paper styling."""
@@ -712,6 +801,7 @@ def main():
         slip_mechanism(json.loads(a.probe_traces.read_text()), a.out / "slip_mechanism.pdf")
     if a.videos:
         frames(a.videos)
+        print("scene", scene(a.videos, a.out / "scene_frames.pdf"))
 
 
 if __name__ == "__main__":
