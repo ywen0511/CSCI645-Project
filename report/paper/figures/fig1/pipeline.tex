@@ -39,6 +39,8 @@
   hd/.style={font=\hand\fontsize{9.2}{10}\selectfont,align=center,inner sep=1pt},
   num/.style={circle,fill=#1,text=white,font=\hand\fontsize{8.5}{8.5}\selectfont,inner sep=1.2pt,minimum size=0.36cm},
   flow/.style={->,line width=1.1pt,rounded corners=4pt},
+  mathL/.style={font=\fontsize{11}{12}\selectfont,text=ink,inner sep=1pt},
+  mathM/.style={font=\fontsize{8}{9}\selectfont,text=ink,inner sep=1pt},
 }
 
 % ---------------- icons ----------------
@@ -135,8 +137,8 @@
 \end{scope}
 % grasp equation with labels
 \draw[card,draw=roseD] (0.2,4.3) rectangle (4.65,5.4);
-\begin{scope}[every node/.style={anchor=base west,inner sep=0pt,font=\fontsize{12.5}{12.5}\selectfont,text=ink}]
-\node (g1) at (0.55,4.92) {$p = {}$};
+\begin{scope}[every node/.style={anchor=base west,inner sep=0pt,font=\fontsize{11}{12}\selectfont,text=ink}]
+\node (g1) at (0.78,4.92) {$p = {}$};
 \node (g2) at (g1.base east) {$p_g + R_g$};
 \node (g3) at (g2.base east) {$\,(c_0 + {}$};
 \node (g4) at (g3.base east) {$\delta$};
@@ -164,93 +166,91 @@
 % =================== panel B: geometric coordination ===================
 % inputs
 \draw[card,draw=blueD] (5.15,5.6) rectangle (7.28,7.3);
-\pic at (5.45,6.86) {gear};
-\node[lab,anchor=west] at (5.72,6.98) {giver joints};
-\node[sm,anchor=west] at (5.72,6.68) {pose $(p_g, R_g)$};
-\pic[scale=0.42] at (5.28,6.06) {wave};
-\node[lab,anchor=west] at (5.72,6.18) {bar sensor};
-\node[sm,anchor=west] at (5.72,5.88) {$y_t$: bias + noise};
+\pic at (5.4,6.86) {gear};
+\node[lab,anchor=west] at (5.65,6.98) {giver joints};
+\node[sm,anchor=west] at (5.65,6.68) {pose $(p_g,R_g)$};
+\pic[scale=0.42] at (5.23,6.06) {wave};
+\node[lab,anchor=west] at (5.65,6.18) {bar sensor};
+\node[sm,anchor=west] at (5.65,5.88) {$y_t$: bias + noise};
 \draw[flow,blueD] (7.28,6.45) -- (7.45,6.45);
 % (1) in-hand estimate
 \draw[card,draw=blueD,line width=1.1pt] (7.45,5.6) rectangle (12.6,7.3);
 \node[num=blueD] at (7.7,7.05) {1};
-\node[hd,text=blueD,anchor=west] at (7.92,7.05) {in-hand estimate $\hat\delta$ (three options)};
-\draw[chip,draw=grayM] (7.55,5.7) rectangle (8.4,6.8);
-\pic at (7.97,6.5) {lock};
-\node[lab] at (7.97,6.12) {fixed};
-\node[sm] at (7.97,5.86) {$\hat\delta = 0$};
-\draw[chip,draw=blueD,fill=blueL] (8.5,5.7) rectangle (11.3,6.8);
-\pic at (8.78,6.5) {stopwatch};
-\node[lab,anchor=west] at (9.05,6.52) {0.5\,s calibration};
-\node[sm] at (9.9,6.18) {mean over 10 frames of};
-\node[font=\fontsize{7}{8}\selectfont,text=ink] at (9.92,5.88) {$R_g^{\!\top}(y_t-p_g-R_g c_0)$};
-\draw[chip,draw=tealD,fill=tealL] (11.4,5.7) rectangle (12.5,6.8);
-\pic[scale=0.72] at (11.95,6.6) {cyclearrow};
-\node[lab] at (11.95,6.3) {tracking};
-\node[sm] at (11.95,6.04) {EMA};
-\node[sm] at (11.95,5.82) {$\beta = 0.05$};
+\node[hd,text=blueD,anchor=west] at (7.92,7.05) {in-hand estimate $\hat\delta$};
+\draw[chip,draw=grayM] (7.55,5.7) rectangle (8.35,6.8);
+\pic at (7.95,6.5) {lock};
+\node[lab] at (7.95,6.12) {fixed};
+\node[sm] at (7.95,5.86) {$\hat\delta = 0$};
+\draw[chip,draw=blueD,fill=blueL] (8.43,5.7) rectangle (11.35,6.8);
+\pic at (9.07,6.5) {stopwatch};
+\node[lab,anchor=west] at (9.33,6.52) {0.5\,s calibration};
+\node[sm] at (9.89,6.17) {mean over 10 frames of};
+\node[mathM] at (9.89,5.88) {$R_g^{\!\top}(y_t-p_g-R_g c_0)$};
+\draw[chip,draw=tealD,fill=tealL] (11.43,5.7) rectangle (12.5,6.8);
+\pic[scale=0.62] at (11.965,6.63) {cyclearrow};
+\node[lab] at (11.965,6.3) {tracking};
+\node[sm] at (11.965,6.05) {EMA};
+\node[sm] at (11.965,5.85) {$\beta{=}0.05$};
 \draw[flow,blueD] (7.9,5.6) -- (7.9,5.05);
-\node[sm,text=blueD,anchor=east] at (7.83,5.33) {$\hat p = p_g + R_g(c_0+\hat\delta)$};
-% (2) align
+\node[mathM,text=blueD,anchor=east] at (7.83,5.33) {$\hat p = p_g + R_g(c_0+\hat\delta)$};
+% (2) align  (content centred at x = 6.85)
 \draw[card,draw=blueD] (5.15,3.15) rectangle (8.55,5.05);
 \node[num=blueD] at (5.4,4.8) {2};
 \node[hd,text=blueD,anchor=west] at (5.62,4.8) {align receiver};
-\pic at (6.55,4.42) {bullseye};
-\pic[scale=0.95,xscale=-1] at (7.75,4.42) {gripper};
-\draw[ink!60,line width=0.7pt,dashed,->] (7.25,4.42)--(6.82,4.42);
-\node[font=\fontsize{8.6}{9}\selectfont,text=ink,anchor=west] at (5.35,3.98) {$p_{\mathrm{cmd}} = p_{\mathrm{nom}} \;+$};
-\node[font=\fontsize{8.2}{9}\selectfont,text=ink,anchor=west] at (5.55,3.66) {$\mathrm{clip}(k\,\Delta g,\pm b) + {\color{orangeD}r_t}$};
-\node[sm] at (6.85,3.33) {$\Delta g = g(\hat p)-p_{\mathrm{nom}}$};
+\pic at (6.3,4.42) {bullseye};
+\pic[scale=0.95,xscale=-1] at (7.5,4.42) {gripper};
+\draw[ink!60,line width=0.7pt,dashed,->] (7.0,4.42)--(6.57,4.42);
+\node[mathM] at (6.85,3.98) {$p_{\mathrm{cmd}} = p_{\mathrm{nom}}$};
+\node[mathM] at (6.85,3.68) {$+\;\mathrm{clip}(k\,\Delta g,\pm b) + {\color{orangeD}r_t}$};
+\node[sm] at (6.85,3.35) {$\Delta g = g(\hat p)-p_{\mathrm{nom}}$};
 \draw[flow,blueD] (8.55,4.1) -- (8.75,4.1);
-% (3) shared hold
+% (3) shared hold  (centred at x = 9.6)
 \draw[card,draw=blueD] (8.75,3.15) rectangle (10.45,5.05);
 \node[num=blueD] at (9.0,4.8) {3};
 \node[hd,text=blueD,anchor=west] at (9.2,4.8) {hold};
 \pic at (9.6,4.12) {anchor};
-\node[sm] at (9.6,3.58) {both arms hold;};
-\node[sm] at (9.6,3.33) {target anchored};
+\node[sm] at (9.6,3.6) {both arms hold;};
+\node[sm] at (9.6,3.35) {target anchored};
 \draw[flow,blueD] (10.45,4.1) -- (10.65,4.1);
-% (4) release gate
+% (4) release gate  (centred at x = 11.625)
 \draw[card,draw=greenD,line width=1.1pt] (10.65,3.15) rectangle (12.6,5.05);
 \node[num=greenD] at (10.9,4.8) {4};
 \node[hd,text=greenD,anchor=west] at (11.1,4.8) {release gate};
-\node[sm,anchor=west] at (10.75,4.42) {giver opens if};
-\foreach \yy/\tt in {4.13/{$F_{1,2} > 0.2$\,N},3.85/{$v_{\mathrm{rel}} < 3$\,cm/s},3.57/{for $0.15$\,s}}{
-  \pic[scale=0.5] at (10.86,\yy) {okmark};
-  \node[sm,anchor=west] at (10.96,\yy) {\tt};}
-\node[sm,text=greenD,anchor=west] at (10.75,3.29) {else wait: no drop};
-% timeline of one episode
+\node[sm] at (11.625,4.45) {giver opens if};
+\foreach \yy/\tt in {4.17/{$F_{1,2} > 0.2$\,N},3.91/{$v_{\mathrm{rel}} < 3$\,cm/s},3.65/{for $0.15$\,s}}{
+  \pic[scale=0.5] at (10.9,\yy) {okmark};
+  \node[sm,anchor=west] at (11.0,\yy) {\tt};}
+\node[sm,text=greenD] at (11.625,3.35) {else wait: no drop};
+% timeline of one episode (0-6 s, 1.083 cm/s, phase names inside the bar)
 \draw[card,draw=blueD] (5.15,1.15) rectangle (12.6,2.95);
 \node[sm,anchor=west,text=blueD] at (5.25,2.75) {one episode (20\,Hz control)};
-\fill[blueM!70]  (5.6,1.75) rectangle (6.0,2.05);
-\fill[blueL]     (6.0,1.75) rectangle (7.2,2.05);
-\fill[tealD!45]  (7.2,1.75) rectangle (7.84,2.05);
-\fill[greenD!25] (7.84,1.75) rectangle (8.0,2.05);
-\fill[greenD!55] (8.0,1.75) rectangle (9.6,2.05);
-\draw[ink,line width=0.6pt] (5.6,1.75) rectangle (9.6,2.05);
-\draw[ink,line width=0.7pt,->] (5.6,1.6) -- (12.3,1.6);
-\foreach \s in {0,2,4,6,8}{\draw[ink,line width=0.6pt] (5.6+0.8*\s,1.55)--(5.6+0.8*\s,1.65);
-   \node[sm,anchor=north] at (5.6+0.8*\s,1.53) {$\s$\,s};}
-\node[sm,text=blueD] at (5.8,2.24) {calib.};
-\node[sm] at (6.85,2.24) {approach};
-\node[sm] at (7.6,2.24) {close};
-\node[sm,text=greenD] at (8.92,2.24) {receiver holds 2\,s};
-\draw[orangeD,line width=0.7pt,pattern=north east lines,pattern color=orangeD] (6.16,2.05) rectangle (6.72,2.13);
-\node[sm,text=orangeD] at (6.0,2.5) {E4 slip};
-\draw[orangeD,line width=0.5pt] (6.2,2.42) -- (6.36,2.15);
-\draw[greenD,line width=0.8pt,->] (7.92,2.62) -- (7.92,2.08);
-\node[sm,text=greenD,anchor=west] at (7.98,2.55) {gate opens giver};
-\pic[scale=0.7] at (9.85,1.9) {okmark};
-\node[sm,text=greenD,anchor=west] at (10.0,1.9) {success};
-\node[sm,anchor=west,text=ink!70] at (10.0,2.5) {release request 2.8\,s};
-\node[sm,anchor=west,text=ink!70] at (10.0,2.25) {(E1 shifts it $\pm0.45$\,s)};
+\fill[blueM!70]  (5.7,1.78)  rectangle (6.24,2.14);
+\fill[blueL]     (6.24,1.78) rectangle (7.87,2.14);
+\fill[tealD!40]  (7.87,1.78) rectangle (8.73,2.14);
+\fill[greenD!30] (8.73,1.78) rectangle (8.95,2.14);
+\fill[greenD!50] (8.95,1.78) rectangle (11.12,2.14);
+\draw[ink,line width=0.6pt] (5.7,1.78) rectangle (11.12,2.14);
+\foreach \xa in {6.24,7.87,8.73,8.95}{\draw[white,line width=0.8pt] (\xa,1.79)--(\xa,2.13);}
+\node[sm] at (5.97,1.96) {calib.};
+\node[sm] at (7.05,1.96) {approach};
+\node[sm] at (8.3,1.96) {close};
+\node[sm] at (10.03,1.96) {receiver holds 2\,s};
+\draw[ink,line width=0.7pt,->] (5.7,1.6) -- (12.4,1.6);
+\foreach \s in {0,1,...,6}{\draw[ink,line width=0.6pt] (5.7+1.083*\s,1.55)--(5.7+1.083*\s,1.65);
+   \node[sm,anchor=north] at (5.7+1.083*\s,1.53) {$\s$\,s};}
+\draw[orangeD,line width=0.7pt,pattern=north east lines,pattern color=orangeD] (6.46,2.14) rectangle (7.22,2.24);
+\node[sm,text=orangeD] at (6.84,2.42) {E4 slip};
+\draw[greenD,line width=0.8pt,->] (8.84,2.48) -- (8.84,2.16);
+\node[sm,text=greenD] at (8.84,2.6) {gate opens giver};
+\pic[scale=0.7] at (11.4,1.96) {okmark};
+\node[sm,text=greenD,anchor=west] at (11.55,1.96) {success};
 
 % =================== panel C: residual RL & controls ===================
 % card centre x = 15.425; grid columns at 14.24 and 16.61
 \draw[card,draw=orangeD,line width=1.1pt] (13.05,5.6) rectangle (17.8,7.3);
 \node[hd,text=orangeD] at (15.425,7.05) {PPO residual};
-\pic at (13.66,6.55) {nnet};
-\node[font=\fontsize{9.8}{10}\selectfont,text=ink,anchor=west] at (14.5,6.55) {$r_t = 0.02\tanh(a_t)$\,m};
+\pic at (13.47,6.55) {nnet};
+\node[mathL,anchor=west] at (14.3,6.55) {$r_t = 0.02\tanh(a_t)$\,m};
 \node[sm] at (15.425,6.06) {bounded, added in step 2};
 \node[sm] at (15.425,5.8) {obs: 46-D, never sees $\delta$};
 % residual feeds alignment
