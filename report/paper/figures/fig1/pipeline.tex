@@ -216,7 +216,7 @@
 \draw[card,draw=greenD,line width=1.1pt] (10.65,3.15) rectangle (12.6,5.05);
 \node[num=greenD] at (10.9,4.8) {4};
 \node[hd,text=greenD,anchor=west] at (11.1,4.8) {release gate};
-\node[sm] at (11.625,4.45) {giver opens if};
+\node[sm] at (11.625,4.45) {opens if receiver:};
 \foreach \yy/\tt in {4.17/{$F_{1,2} > 0.2$\,N},3.91/{$v_{\mathrm{rel}} < 3$\,cm/s},3.65/{for $0.15$\,s}}{
   \pic[scale=0.5] at (10.9,\yy) {okmark};
   \node[sm,anchor=west] at (11.0,\yy) {\tt};}
@@ -238,8 +238,8 @@
 \draw[ink,line width=0.7pt,->] (5.7,1.6) -- (12.4,1.6);
 \foreach \s in {0,1,...,6}{\draw[ink,line width=0.6pt] (5.7+1.083*\s,1.55)--(5.7+1.083*\s,1.65);
    \node[sm,anchor=north] at (5.7+1.083*\s,1.53) {$\s$\,s};}
-\draw[orangeD,line width=0.7pt,pattern=north east lines,pattern color=orangeD] (6.46,2.14) rectangle (7.22,2.24);
-\node[sm,text=orangeD] at (6.84,2.42) {E4 slip};
+\draw[orangeD,line width=0.7pt,pattern=north east lines,pattern color=orangeD] (6.46,2.14) rectangle (7.6,2.24);
+\node[sm,text=orangeD] at (7.03,2.42) {E4 slip};
 \draw[greenD,line width=0.8pt,->] (8.84,2.48) -- (8.84,2.16);
 \node[sm,text=greenD] at (8.84,2.6) {gate opens giver};
 \pic[scale=0.7] at (11.4,1.96) {okmark};
@@ -289,7 +289,7 @@
 \draw[chip,draw=greenD,fill=greenL] (1.2,0.14) rectangle (5.05,0.82);
 \pic at (1.48,0.48) {shield};
 \node[lab,anchor=west] at (1.75,0.62) {R1 release gate removes drops};
-\node[sm,anchor=west] at (1.75,0.31) {E1: drops $10.0\% \to 0$};
+\node[sm,anchor=west] at (1.75,0.31) {drops: E1 $10.0\%\to0.8\%$, E4 $0$};
 \draw[chip,draw=blueD,fill=blueL] (5.17,0.14) rectangle (9.85,0.82);
 \pic at (5.45,0.48) {bullseye};
 \node[lab,anchor=west] at (5.72,0.62) {R2 the in-hand estimate decides};
