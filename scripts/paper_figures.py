@@ -223,6 +223,7 @@ def slip_mechanism(traces: dict, path: Path, width=3.45, height=1.55, fs=8.0):
 
 # ================================================================ claim-ordered paper figures (R1-R4)
 DROP_C, OTHER_C = "#3d3c3a", "#d6d4ce"
+SUCCESS_C, COLLIDE_C = "#3a9a5b", "#d9493a"  # outcome states, distinct from the method colours
 
 
 def txt(d: dict, key: str) -> str:
@@ -280,7 +281,7 @@ def outcomes(path: Path, width=3.45, height=2.75, fs=8.0):
               ("tracking", e4("tracking geometry (= geometry_best)"))]
     fig, axes = plt.subplots(2, 1, figsize=(width, height), sharex=True,
                              gridspec_kw={"hspace": 0.62})
-    cats = [("success", BLUE), ("collision", ORANGE), ("drop", DROP_C), ("other", OTHER_C)]
+    cats = [("success", SUCCESS_C), ("collision", COLLIDE_C), ("drop", DROP_C), ("other", OTHER_C)]
     for ax, rows, title in [(axes[0], e1, "(a) E1 pose and timing: module ablation"),
                             (axes[1], e4rows, "(b) E4 in-grasp slip: grasp-frame estimate")]:
         for i, (lab, vals) in enumerate(rows):
@@ -341,6 +342,9 @@ def residual_vs_constant(path: Path, width=3.45, height=3.35, fs=8.0):
         ax.plot([p], [y], "o", ms=5.5, mfc="white", mec=GRAY, mew=1.3, zorder=3)
         ax.plot([c], [y], "D", ms=5.0, color=BLUE, mec="white", mew=0.6, zorder=4)
         ax.plot([r], [y], "o", ms=5.5, color=ORANGE, mec="white", mew=0.6, zorder=5)
+        if hi - lo < 2.0:  # markers overlap: spell out the values
+            ax.text(lo - 1.3, y, f"parent {p:.1f}, residual {r:.1f}, constant {c:.1f}", ha="right", va="center",
+                    fontsize=fs - 1.5, color=INK2)
     ax.set_yticks(range(len(rows)))
     ax.set_yticklabels([r[0] for r in rows][::-1])
     ax.tick_params(axis="y", length=0)
@@ -492,10 +496,11 @@ def regime_panels(path: Path, width=7.16, height=2.25, fs=8.0):
     for key, col, lab in [("geometry_fixed", GRAY, "fixed transform"), ("geometry_calibrated", AQUA, "one-shot calibration"),
                           ("geometry_tracking", BLUE, "tracking")]:
         ys = [float(txt(V5, f"b.succ.{key}.baseline.{c}")) for c in c4]
-        axes[3].plot([0, 1, 2], ys, "-o", color=col, label=lab, **kw)
+        dx = {"geometry_fixed": -0.2, "geometry_calibrated": 0.0, "geometry_tracking": 0.2}[key]
+        axes[3].plot([k + dx for k in range(3)], ys, "o", color=col, label=lab, ms=5.5, mec="white", mew=0.7, zorder=3)
     axes[3].set_xticks([0, 1, 2])
     axes[3].set_xticklabels(["no slip", "slip ID", "slip OOD"])
-    axes[3].set_xlim(-0.3, 2.3)
+    axes[3].set_xlim(-0.45, 2.45)
     axes[3].set_xlabel("offset + sensing mixture")
     axes[3].set_title("(d) E4 in-grasp slip", loc="left", fontsize=fs)
     for ax in axes:
