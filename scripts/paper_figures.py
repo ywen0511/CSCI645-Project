@@ -333,8 +333,10 @@ def residual_vs_constant(path: Path, width=3.45, height=3.35, fs=8.0):
     style(fs)
     rows = residual_rows()
     fig = plt.figure(figsize=(width, height))
-    gs = fig.add_gridspec(2, 2, height_ratios=[1.45, 1.0], hspace=0.62, wspace=0.3)
-    ax = fig.add_subplot(gs[0, :])
+    # separate grids: (a) needs room for long row labels, (b, c) should use the full width
+    gs_top = fig.add_gridspec(1, 1, left=0.37, right=0.985, top=0.9, bottom=0.5)
+    gs_bot = fig.add_gridspec(1, 2, left=0.115, right=0.985, top=0.335, bottom=0.075, wspace=0.22)
+    ax = fig.add_subplot(gs_top[0, 0])
     for i, (lab, p, r, c) in enumerate(rows):
         y = len(rows) - 1 - i
         lo, hi = min(p, r, c), max(p, r, c)
@@ -353,11 +355,11 @@ def residual_vs_constant(path: Path, width=3.45, height=3.35, fs=8.0):
     ax.set_xlabel("held-out success (%)")
     ax.grid(axis="x", color=GRID, lw=0.6)
     ax.set_axisbelow(True)
-    ax.set_title("(a) all regimes", loc="left", fontsize=fs, x=-0.42, pad=14)
+    ax.set_title("(a) all regimes", loc="left", fontsize=fs, x=-0.6, pad=5)
     h = [plt.Line2D([], [], marker="o", ls="none", mfc="white", mec=GRAY, mew=1.3, ms=5.5, label="parent"),
          plt.Line2D([], [], marker="o", ls="none", color=ORANGE, ms=5.5, label="+ learned residual"),
          plt.Line2D([], [], marker="D", ls="none", color=BLUE, ms=5.0, label="+ tuned constant")]
-    ax.legend(handles=h, loc="lower center", bbox_to_anchor=(0.32, 1.0), ncol=3, frameon=False,
+    ax.legend(handles=h, loc="lower center", bbox_to_anchor=(0.56, 1.0), ncol=3, frameon=False,
               handletextpad=0.2, columnspacing=0.8)
     # (b, c) E1 position-only perturbations
     ent = v2_entries()
@@ -369,7 +371,7 @@ def residual_vs_constant(path: Path, width=3.45, height=3.35, fs=8.0):
     for j, (parent, learned, const, title) in enumerate([("nominal", "residual", "const_nominal", "(b) E1, nominal parent"),
                                                          ("geometry_1p5cm", "combined", "const_geometry_1p5cm",
                                                           "(c) E1, geometry parent")]):
-        ax = fig.add_subplot(gs[1, j])
+        ax = fig.add_subplot(gs_bot[0, j])
         ax.plot(range(4), [e(parent, c) for c in conds], "-o", color=GRAY, **kw)
         ax.plot(range(4), [e(const, c) for c in conds], "-D", color=BLUE, **kw)
         ax.plot(range(4), [lm(learned, c) for c in conds], "-o", color=ORANGE, **kw)
