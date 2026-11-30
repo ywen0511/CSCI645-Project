@@ -52,6 +52,18 @@ observation history brings no measurable gain. Robust handover starts with knowi
 hand.
 \end{abstract}
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1/pipeline.pdf}
+\caption{Overview. \textbf{Left:} the receiver must grasp a bar whose pose in the giver's hand depends on a hidden
+in-grasp offset $\delta$; four regimes make $\delta$ progressively harder to know. \textbf{Middle:} our training-free
+module estimates $\delta$ (fixed, 0.5\,s calibration or tracking), aligns the receiver to the estimated grasp point,
+anchors shared holding and opens the giver only after a stable receiver grasp. \textbf{Right:} an optional PPO
+residual adds a bounded correction; tuned constants, input controls and preregistered held-out tests measure what it
+adds. \textbf{Bottom:} the four findings.}
+\label{fig:pipeline}
+\end{figure*}
+
 \section{Introduction}
 
 Passing an object from one robot hand to another is a basic bimanual skill. It fails in two
@@ -64,43 +76,7 @@ giver's fingers. This in-hand pose is never measured directly. It moves away fro
 grasps off-center, when the object sensor is biased, or when the object slips during the transfer. Small errors
 matter: with a fixed grasp model, a 10\,mm in-grasp offset cuts handover success from 100\% to 40.5\% in our task.
 
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[
-  font=\scriptsize, >={Stealth[length=3.5pt]},
-  box/.style={draw=vblue, fill=vblue!7, rounded corners=2pt, align=center, inner sep=2pt,
-              minimum height=0.95cm, text width=1.78cm},
-  inp/.style={draw=vink, fill=white, rounded corners=2pt, align=center, inner sep=2pt,
-              minimum height=0.95cm, text width=1.45cm},
-  lrn/.style={draw=vorange, fill=vorange!8, rounded corners=2pt, align=center, inner sep=2pt,
-              minimum height=0.55cm, text width=2.6cm, dashed}]
-\node[inner sep=0, anchor=north west] (fa) at (0,0) {\includegraphics[width=0.492\columnwidth]{figures/frame_a.png}};
-\node[inner sep=0, anchor=north east] (fd) at (\columnwidth,0) {\includegraphics[width=0.492\columnwidth]{figures/frame_d.png}};
-\begin{scope}[shift={(fa.south west)}, x={($(fa.south east)-(fa.south west)$)}, y={($(fa.north west)-(fa.south west)$)}]
-  \draw[vorange, line width=0.9pt, ->] (0.40,0.93) -- (0.37,0.48);
-  \node[anchor=north west, fill=white, fill opacity=0.85, text opacity=1, inner sep=1.5pt, text=vorange,
-        font=\scriptsize\bfseries] at (0.29,1.0) {in-hand pose?};
-  \node[anchor=south west, fill=white, fill opacity=0.8, text opacity=1, inner sep=1pt] at (0.01,0.02) {(a) giver};
-  \node[anchor=south east, fill=white, fill opacity=0.8, text opacity=1, inner sep=1pt] at (0.99,0.02) {receiver};
-\end{scope}
-\node[anchor=south west, fill=white, fill opacity=0.8, text opacity=1, inner sep=1pt] at (fd.south west) {(b) after release};
-\node[inp, anchor=north west] (in) at ($(fa.south west)+(0,-0.42)$) {giver pose,\\ bar measure-\\ment};
-\node[box, right=0.22cm of in] (est) {\textbf{in-hand estimate}\\ fixed / 0.5\,s calib.\\ / tracking};
-\node[box, right=0.22cm of est] (al) {\textbf{align} receiver to estimated grasp};
-\node[box, right=0.22cm of al] (gate) {\textbf{release gate}: open after stable hold};
-\node[lrn, below=0.32cm of al] (ppo) {optional PPO residual $r_t$};
-\draw[->] (in) -- (est);
-\draw[->] (est) -- (al);
-\draw[->] (al) -- (gate);
-\draw[->, vorange, dashed] (ppo) -- (al);
-\node[anchor=north west, inner sep=1pt] at ($(in.north west)+(0,0.36)$) {(c) training-free geometric module (blue)};
-\end{tikzpicture}
-\caption{The question and our answer. (a)~The giver holds the bar with an in-grasp offset that the receiver cannot
-see. (b)~A successful held-out handover from the 15\,mm offset condition. (c)~Our controller estimates the bar pose in the
-giver's hand, aligns the receiver to it and gates the giver's release on a stable receiver grasp. A learned residual
-can add bounded corrections.}
-\label{fig:teaser}
-\end{figure}
+
 
 A common remedy is to learn the correction. Residual reinforcement learning adds a learned term to a hand-designed
 controller~\cite{johannink2019residual,silver2018residual}, and learned handover and bimanual policies infer the
@@ -108,18 +84,17 @@ object pose from observations~\cite{frau2025handover,li2025maniptrans}. These me
 implicitly. It is open whether this is the best use of learning, or whether the controller should simply estimate
 the in-hand pose.
 
-We take the explicit route (\cref{fig:teaser}). Our geometric coordination module needs no training. It estimates
+We take the explicit route (\cref{fig:pipeline}). Our geometric coordination module needs no training. It estimates
 the object pose in the giver's grasp from the giver's kinematics, refined by a 0.5\,s calibration and optional
 continuous tracking. It aligns the receiver to the estimated grasp point. It opens the giver only after the receiver
 holds the object stably. A PPO residual~\cite{schulman2017ppo} can add bounded corrections on top. We study a
 two-arm Franka handover in Isaac Lab~\cite{mittal2025isaaclab} under four regimes that make the in-hand pose
 progressively harder to know.
 
-The results are consistent across regimes. In E1, contact-gated release cuts drops from 10.0\% of episodes to
-0.8\%, and to zero with alignment; in E3, geometry-based controllers drop the bar in 37 of 103,200 episodes. The in-hand estimate decides the rest. Giver kinematics remove all sensing failures
-in E2, calibration raises success by 29.5\pp{} with unknown offsets, and tracking recovers 7.0\pp{} after a slip. A
-learned residual adds 17.4\pp{} to the weak nominal controller. On the geometric controller it performs like a tuned
-constant, and its memory goes unused.
+The results are consistent across regimes. Contact-gated release nearly eliminates drops. The in-hand estimate
+decides the rest: giver kinematics remove all sensing failures in E2, calibration adds 29.5\pp{} with unknown
+offsets, and tracking recovers 7.0\pp{} after a slip. A learned residual adds 17.4\pp{} to the weak nominal
+controller; on the geometric controller it performs like a tuned constant, and its memory goes unused.
 
 Our contributions are:
 \begin{itemize}
@@ -167,13 +142,13 @@ p = p_g + R_g\,(c_0 + \delta),
 where $c_0$ is the nominal grasp vector and $\delta$ is the in-hand offset. The offset is hidden. It is set when the
 giver closes, it changes when the bar slips, and the only direct evidence is a noisy, possibly biased bar
 measurement $y_t$. Any error in the estimate $\hat\delta$ moves the receiver's target by the same amount,
-$g(\hat p) - g(p) = R_g(\hat\delta - \delta)$ for a rigid bar. A timing problem sits on top: the giver must not open
-before the receiver holds. Our method treats the two parts separately. It estimates $\delta$ explicitly and turns
-the release into a contact test. Learning is optional and comes last.
+$g(\hat p) - g(p) = R_g(\hat\delta - \delta)$ for a rigid bar. On top sits a timing problem: the giver must not open
+before the receiver holds. We estimate $\delta$ explicitly, turn the release into a contact test, and add learning
+last.
 
 \subsection{Handover Task}
 
-Two Franka Panda arms face each other (\cref{fig:teaser}). The giver holds an $18\times3.5\times3.5$\,cm,
+Two Franka Panda arms face each other (\cref{fig:pipeline}). The giver holds an $18\times3.5\times3.5$\,cm,
 0.15\,kg bar by one end, and the receiver must grasp the other end. Physics runs at 120\,Hz in PhysX (Isaac Sim 6.2,
 Isaac Lab 3.0~\cite{mittal2025isaaclab}); control runs at 20\,Hz through differential inverse kinematics with fixed
 hand orientations. A scripted nominal schedule closes the receiver at 2.0--2.8\,s and requests the giver's release at
@@ -183,43 +158,9 @@ full task definition.
 
 \subsection{Geometric Coordination}
 
-The module needs no training. \Cref{fig:arch} shows its structure.
+The module needs no training (\cref{fig:pipeline}, middle).
 
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[
-  font=\scriptsize, >={Stealth[length=3.5pt]},
-  blk/.style={draw=vink, rounded corners=2pt, align=center, inner sep=2pt, minimum height=0.66cm,
-              text width=2.45cm, fill=white},
-  geo/.style={blk, fill=vblue!8, draw=vblue},
-  lrn/.style={blk, fill=vorange!10, draw=vorange},
-  sum/.style={circle, draw=vink, inner sep=0pt, minimum size=0.34cm, fill=white},
-  lab/.style={font=\scriptsize, text=vink, fill=white, inner sep=1pt}]
-\node[blk] (sens) at (0,0) {giver pose $(p_g,R_g)$,\\ bar measurement $y_t$};
-\node[geo] (est) at (2.95,0) {grasp-frame estimator\\ fixed / calibrated / tracking};
-\node[blk] (stab) at (5.9,0) {receiver stability\\ (forces, speed, dwell)};
-\node[blk] (nom) at (0,-1.1) {nominal trajectory\\ $p_{\text{nom}}(t)$};
-\node[geo] (align) at (2.95,-1.1) {alignment\\ $p_{\text{nom}}+\operatorname{clip}(k\,\Delta g,\pm b)$};
-\node[geo] (gate) at (5.9,-1.1) {contact-gated release\\ $\to$ giver opens};
-\node[lrn] (ppo) at (0,-2.2) {PPO residual\\ $r_t=0.02\tanh(a_t)$};
-\node[sum] (s) at (2.95,-2.2) {$+$};
-\node[geo] (anc) at (5.9,-2.2) {shared-holding\\ anchor};
-\node[blk] (ik) at (5.9,-3.25) {differential IK\\ $\to$ receiver};
-\node[lab, anchor=north] at (ppo.south) {obs.\ $o_t$: 46-D $\times H$ frames};
-\draw[->] (sens) -- (est);
-\draw[->] (est) -- node[lab, right=1pt]{$\hat p$} (align);
-\draw[->] (nom) -- (align);
-\draw[->] (align) -- (s);
-\draw[->] (ppo) -- (s);
-\draw[->] (s) -- (anc);
-\draw[->] (anc) -- (ik);
-\draw[->] (stab) -- (gate);
-\draw[->] (stab.east) -- ++(0.18,0) |- (anc.east);
-\end{tikzpicture}
-\caption{Controller structure. Blue blocks form the training-free geometric module; the orange block is the optional
-learned residual. The estimator supplies the bar position $\hat p$; alignment uses $\Delta g = g(\hat p) - p_{\text{nom}}$.}
-\label{fig:arch}
-\end{figure}
+
 
 \textbf{In-hand estimate.} The bar position $\hat p$ is predicted by \cref{eq:grasp} with an estimate $\hat\delta$.
 The \emph{fixed} estimate assumes $\hat\delta=0$, so an unknown offset becomes an undetected error. The \emph{calibrated} estimate compares the bar measurement
@@ -308,10 +249,8 @@ before the episode. E4 slides the bar in the giver's fingers after calibration.
 the giver closes; the pin is then removed, and only finger contact holds it. The offset is whatever contact
 produces, inside the stable region found by a probe ($x\in[-7,15]$\,mm along the bar, $z\in[-15,15]$\,mm
 vertically). In E4, a PID-regulated force along the bar, capped at 90\,N, slides the bar along a minimum-jerk profile
-over 0.25\,s while the giver keeps its squeeze. Every slip ends before the receiver grasps at 2.0\,s. A feasibility
-probe showed that slides of up to 8\,mm toward the receiver are physically reliable, so E4 uses 0 to $+8$\,mm. A
-slip that misses its target by more than 1.5\,mm counts as a failure for every method (\cref{fig:slip},
-\cref{app:regimes}).
+over 0.25\,s while the giver keeps its squeeze. Every slip ends before the receiver grasps at 2.0\,s. A probe
+showed that slides of 0 to $+8$\,mm are physically reliable (\cref{fig:slip}). A slip that misses its target by more than 1.5\,mm counts as a failure for every method (\cref{app:regimes}).
 
 
 
@@ -340,10 +279,9 @@ Primary contrasts are fixed in advance; from E2 on, each regime has two, with Bo
 intervals are 95\%.
 
 \textbf{Controls for learning.} Every learned residual faces a constant offset tuned on development cases with the
-same bound, an input-size control (repeated frame) and its own untrained checkpoint. These controls came from an
-initial study of the task, in which checkpoint selection chose the untrained policy in 8 of 9 runs. Since then,
-actors start with a zero mean, so an untrained policy reproduces its parent exactly; in E3 it did so on all 72
-checked cases.
+same bound, an input-size control (repeated frame) and its own untrained checkpoint. An initial study, in which
+selection chose the untrained policy in 8 of 9 runs, motivated these controls. Actors start with a zero mean, so an
+untrained policy reproduces its parent exactly (72 of 72 checked E3 cases).
 
 \textbf{Simulator checks.} Perturbing the true offset at every step left every traced controller quantity
 bit-identical, so no controller reads hidden state. Negative controls (no receiver, a giver that never opens, a table
@@ -352,9 +290,8 @@ E3 ablation and E4. \Cref{app:protocol} gives the full protocol and compute.
 
 \section{Results}
 
-We organize the results by claim: release gating (R1), the in-hand estimate (R2), the learned residual (R3) and
-memory (R4). Each claim draws on all regimes where it applies. \Cref{tab:primaries} lists every preregistered primary
-contrast and the claim it supports.
+Results follow the four claims R1--R4 of \cref{fig:pipeline}, each drawing on all regimes where it applies.
+\Cref{tab:primaries} lists every preregistered primary contrast and the claim it supports.
 
 \begin{table}[t]
 \centering
@@ -493,8 +430,7 @@ policies stay stable (\cref{fig:memory}c). The same late degradation of history 
 \textbf{Estimate first, then learn.} The largest gains in every regime came from a better estimate of the object in
 the giver's hand: alignment in E1, giver kinematics in E2, calibration in E3 and tracking in E4. Each step is cheap,
 needs no training and costs no task time. The calibration window ends while the receiver is still approaching, so no
-method's timing changes. The source of the gain is the giver reference: in the E3 ablation it accounts for
-24.8\pp, while a stronger measurement filter adds nothing.
+method's timing changes.
 
 \textbf{Why a constant is enough.} After calibration, two errors remain. The estimate inherits the sensor's bias, and a
 slip moves the bar toward the receiver. Both are close to a fixed shift in a known direction. A tuned constant
@@ -502,15 +438,12 @@ captures such a shift directly, and a memoryless policy learns it. The mechanism
 learned exactly this bias. A history input has nothing extra to infer, so it adds variance in training and
 fragility outside the training support.
 
-\textbf{Cost.} The geometric module needs no training; calibration and tracking are running averages updated at
-20\,Hz. One residual run of 10M transitions takes about 21 minutes
-on an A100 GPU, and each learned profile needs several seeds plus validation runs to select a checkpoint. In our
-study, this cost bought a clear gain only for the weak nominal controller.
+\textbf{Cost.} The geometric module needs no training. Each residual run takes about 21 A100-minutes, plus seeds and
+validation; in our study, this cost paid off only on the weak nominal controller.
 
 \textbf{Design guidance.} First, estimate the object pose in the giver's frame and refresh it while the giver holds
 the object. Second, gate the giver's release on a stable receiver grasp. Third, compare any learned residual with a
-tuned constant offset and with input controls, and select checkpoints on validation data. These controls show what
-the policy actually learned.
+tuned constant offset and input controls, and select checkpoints on validation data.
 
 \textbf{Relation to learned handover.} Learned dexterous handover infers the object pose from perception and
 contact~\cite{frau2025handover}. Our results suggest a division of labor: an explicit in-hand estimate, refreshed from
@@ -519,12 +452,10 @@ deformation. Residual learning fits that layer~\cite{johannink2019residual,silve
 
 \textbf{What the method needs.} The estimator uses the giver's joint states, a nominal grasp vector and a short
 object measurement while the giver holds the object. It needs no model of the receiver, no training and no tuning per
-condition beyond the alignment bound. Nothing in it is specific to the bar, so it applies to other rigid objects in a
-parallel-jaw grasp.
+condition beyond the alignment bound.
 
 \textbf{Where learning should help.} Learning pays off where an explicit estimate cannot represent the error:
-rotational slip, deformable objects or contact-rich regrasps. Our controls (tuned constants, input-size and order
-tests, untrained checkpoints) give a simple way to confirm such gains.
+rotational slip, deformable objects or contact-rich regrasps. Our controls give a simple way to confirm such gains.
 
 \textbf{Scope and next steps.} Our study uses one rigid bar in simulation, with fixed physical parameters and
 synthetic sensing. The slip moves along the bar by up to 8\,mm. Calibration inherits any bias of the object sensor,
@@ -534,11 +465,10 @@ slip, varied objects and friction, vision-based sensing and transfer to hardware
 \section{Conclusion}
 
 Robust bimanual handover depends on knowing where the object is in the giver's hand. A training-free module that
-estimates this pose, aligns to it and gates the release removes nearly all drops and most collisions across four
-uncertainty regimes. Calibration adds 29.5\pp{} with unknown offsets, and tracking recovers slip losses. Learned residuals help a
-weak controller; on a good estimate they act as constant offsets, and memory adds nothing measurable. The same
-principle applies to learned handover systems: give the policy an explicit estimate of the object in the giver's
-hand, and let learning model what that estimate cannot. Estimate the grasp first, then learn what remains.
+estimates this pose, aligns to it and gates the release removes nearly all drops and most collisions in four
+uncertainty regimes; calibration adds 29.5\pp{} with unknown offsets. Learned residuals help a weak controller, act
+as constant offsets on a good estimate, and gain nothing from memory. Estimate the grasp first, then learn what
+remains.
 
 \section*{Disclosure}
 This was an individual course project. Implementation, experiments, analysis and drafting used an AI coding
