@@ -186,6 +186,7 @@ SCENE_VIDEOS = {
 SCENE_CROP = (290, 128, 730, 318)   # 440 x 190 px of the 960 x 544 video: both grippers and the bar
 SCENE_ZOOM = (453, 193, 603, 258)   # same aspect, 2.9x: bar end and receiver fingers
 SCENE_HIT = (522, 226)              # where the receiver finger meets the bar end in the fixed run (video px)
+SCENE_OPEN_S = 3.8                  # first frame where the giver fingers visibly clear the bar (command at 3.0 s)
 
 
 def scene(videos: Path, path: Path, width=7.16, fs=8.0):
@@ -210,7 +211,7 @@ def scene(videos: Path, path: Path, width=7.16, fs=8.0):
 
     x0, y0, x1, y1 = SCENE_CROP
     pw, ph = x1 - x0, y1 - y0
-    cols = [("approach", 1.0), ("close (zoomed)", t_hit), ("gate opens giver", t_rel), ("receiver holds alone", 5.0)]
+    cols = [("approach", 1.0), ("close (zoomed)", t_hit), ("giver releases", SCENE_OPEN_S), ("receiver holds alone", 5.0)]
     lab_w, gap = 0.62, 0.05
     panel_w = (width - lab_w - 3 * gap) / 4
     panel_h = panel_w * ph / pw
@@ -231,7 +232,7 @@ def scene(videos: Path, path: Path, width=7.16, fs=8.0):
         for s in ax.spines.values():
             s.set_visible(True), s.set_color(GRID), s.set_linewidth(0.6)
         k = (cx1 - cx0) / pw                             # keep labels the same size in zoomed panels
-        ax.text(6 * k, 8 * k, f"{t:.2f} s".replace(".00 s", ".0 s"), va="top", fontsize=fs - 0.5, color=INK,
+        ax.text(6 * k, 8 * k, f"{t:.2f}".rstrip("0").rstrip(".") + (".0 s" if t == int(t) else " s"), va="top", fontsize=fs - 0.5, color=INK,
                 bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.85))
         if tag:
             ax.text((cx1 - cx0) - 6 * k, 8 * k, tag, ha="right", va="top", fontsize=fs - 0.5, color="white",
@@ -260,7 +261,8 @@ def scene(videos: Path, path: Path, width=7.16, fs=8.0):
 
     frame(axes(1, 0), cx[20], 1.0)
     frame(axes(1, 1), cx[round(t_hit * 20)], t_hit, zoom=True, tag="aligned", colour=SUCCESS_C)
-    frame(axes(1, 2), cx[round(t_rel * 20)], t_rel)
+    assert SCENE_OPEN_S > t_rel
+    frame(axes(1, 2), cx[round(SCENE_OPEN_S * 20)], SCENE_OPEN_S)
     ax = axes(1, 3)
     frame(ax, cx[100], 5.0, tag=f"success at {t_end:.2f} s", colour=SUCCESS_C)
     fig.savefig(path, dpi=300, bbox_inches=None, pad_inches=0)
