@@ -36,9 +36,8 @@ V4 = V4.get("values", V4)
 
 INK, INK2, BLUE, ORANGE, GREEN, RED, CARD = "0B0B0B", "52514E", "2A78D6", "EB6834", "3A9A5B", "D9493A", "F5F4F1"
 FONT = "Arial"
-# Fig. 1 crops at 300 dpi of the 18 cm figure (2135 px wide): geometry panel, PPO box, four-regime tiles
-FIG1_CROPS = {"method_geometry": (585, 0, 1515, 830), "method_residual": (1536, 79, 2118, 290),
-              "method_regimes": (0, 446, 588, 830)}
+# Fig. 1 at 300 dpi (2135 px wide) without its findings strip, which the result slides cover one by one
+FIG1_CROPS = {"method_fig1": (0, 0, 2135, 826)}
 
 
 def t5(key):
@@ -209,12 +208,20 @@ def build():
 
     # 1 ---------------------------------------------------------------- title
     s = d.slide()
-    d.text(s, "Where Is the Object in the Giver's Hand?", 0.8, 0.85, 11.8, 1.0, size=42, bold=True)
-    d.text(s, "Robust bimanual handover: estimate the grasp first, then learn what remains", 0.8, 1.85, 11.8, 0.6,
-           size=22, color=INK2)
-    d.text(s, "Yan Wen  ·  CSCI 645 Robot Manipulation, Fall 2026  ·  University of Southern California",
-           0.8, 2.55, 11.8, 0.5, size=16, color=INK2)
-    d.pic(s, PFIG / "frame_c.png", 2.17, 3.35, w=9.0)
+    d.text(s, "CSCI 645 ROBOT MANIPULATION  ·  FINAL PROJECT", 0.75, 1.55, 5.9, 0.4, size=14, bold=True, color=BLUE)
+    d.text(s, ["Where Is the Object", "in the Giver's Hand?"], 0.75, 1.95, 6.0, 1.4, size=38, bold=True, after=0)
+    rule = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.78), Inches(3.45), Inches(1.2), Inches(0.07))
+    rule.fill.solid()
+    rule.fill.fore_color.rgb = rgb(BLUE)
+    rule.line.fill.background()
+    d.text(s, "Robust bimanual handover: estimate the grasp first, then learn what remains", 0.75, 3.7, 5.6, 1.0,
+           size=20, color=INK2)
+    d.text(s, [[("Yan Wen", {"bold": True, "size": 20})],
+               [("University of Southern California  ·  Fall 2026", {"size": 15, "color": INK2})]],
+           0.75, 5.1, 5.9, 0.9, after=2)
+    d.pic(s, FIG / "title_scene.png", 6.85, 2.0, w=5.9)
+    d.text(s, "Isaac Lab  ·  two Franka arms  ·  parallel-jaw grippers  ·  18 cm bar", 6.85, 5.2, 5.9, 0.4,
+           size=13, color=INK2, align=PP_ALIGN.CENTER)
     d.cue(s, 10, ["Hi, I'm Yan", "one question: where is the object in the giver's hand?"])
 
     # 2 ---------------------------------------------------------------- problem (video)
@@ -237,9 +244,7 @@ def build():
 
     # 3 ---------------------------------------------------------------- method
     s = d.slide("Estimate the grasp, align, hold, then release", "METHOD")
-    d.pic(s, FIG / "method_geometry.png", 0.6, 1.9, h=5.25)
-    d.pic(s, FIG / "method_residual.png", 7.05, 1.95, w=5.6)
-    d.pic(s, FIG / "method_regimes.png", 7.6, 4.2, h=2.85)
+    d.pic(s, FIG / "method_fig1.png", 0.45, 2.05, w=12.43)
     d.cue(s, 45, ["training-free: ① estimate (fixed / 0.5 s calibration / tracking)", "② align ③ hold ④ release gate",
                   "optional PPO residual, ±2 cm, never sees the offset",
                   "four regimes E1–E4, each harder", "controls: tuned constant, input profiles, preregistered tests"])

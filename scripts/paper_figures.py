@@ -985,6 +985,12 @@ def talk_video(videos: Path, out: Path, scale=2):
     imageio.mimwrite(str(out / "handover.mp4"), frames, fps=20, codec="libx264", quality=9, macro_block_size=8,
                      pixelformat="yuv420p", ffmpeg_params=["-movflags", "+faststart"])
     Image.fromarray(frames[-1]).save(out / "handover_poster.png", optimize=True)
+    # title image: the whole scene during shared holding (2.9 s), rounded corners
+    t = Image.fromarray(cx[58][60:520, 40:920]).resize((880 * 2, 460 * 2), Image.LANCZOS).convert("RGBA")
+    mask = Image.new("L", t.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, t.size[0] - 1, t.size[1] - 1), radius=48, fill=255)
+    t.putalpha(mask)
+    t.save(out / "title_scene.png", optimize=True)
     return {"frames": len(frames), "seconds": len(frames) / 20.0, "size": (W, H)}
 
 
