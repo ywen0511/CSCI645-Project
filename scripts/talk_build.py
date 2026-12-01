@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
-"""Build the 4.5-minute final talk (report/talk/talk.pptx, speaker script in the notes and in script.md).
+"""Build the 4.5-minute final talk (report/talk/talk.pptx; cue cards in the notes and in report/talk/cues.md).
 
-    python scripts/paper_figures.py --videos <v5.0.0 videos/>     # figures + frames
+    python scripts/paper_figures.py --talk --videos <v5.0.0 videos/>   # talk charts + handover.mp4
     python scripts/talk_build.py
     soffice --headless --convert-to pdf --outdir report/talk report/talk/talk.pptx
 
-Numbers on the slides come from the audited value files (results/v5/report_values.json, results/v4/report_values.json)
-or, for E1, from results/v2/summary; the script asserts each one against its source before writing.
+The talk follows the paper (report/paper/main.tex): problem, method, findings R1-R4, takeaway. Every number on a
+slide is asserted against its audited source before the deck is written. Slide 2 embeds a 6.6 s clip that starts
+automatically and loops; the PDF shows its poster frame.
 """
 from __future__ import annotations
 
+import copy
 import csv
 import json
+import subprocess
+import tempfile
 from pathlib import Path
 
+from lxml import etree
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,39 +30,63 @@ OUT = ROOT / "report/talk"
 FIG = OUT / "figures"
 PFIG = ROOT / "report/paper/figures"
 V5 = json.loads((ROOT / "results/v5/report_values.json").read_text())
+V5 = V5.get("values", V5)
 V4 = json.loads((ROOT / "results/v4/report_values.json").read_text())
 V4 = V4.get("values", V4)
 
-INK, INK2, BLUE, ORANGE, RULE, CARD = "0B0B0B", "52514E", "2A78D6", "EB6834", "E4E3DF", "F5F4F1"
+INK, INK2, BLUE, ORANGE, GREEN, RED, CARD = "0B0B0B", "52514E", "2A78D6", "EB6834", "3A9A5B", "D9493A", "F5F4F1"
 FONT = "Arial"
+# Fig. 1 crops at 300 dpi of the 18 cm figure (2135 px wide): geometry panel, PPO box, four-regime tiles
+FIG1_CROPS = {"method_geometry": (585, 0, 1515, 830), "method_residual": (1536, 79, 2118, 290),
+              "method_regimes": (0, 446, 588, 830)}
 
 
 def t5(key):
     return V5[key]["text"]
 
 
+def t4(key):
+    return V4[key]["text"]
+
+
 def check():
     """Every number quoted on a slide, asserted against its source."""
-    assert t5("a.A1") == "+29.5 pp" and t5("a.A1.ci975") == "[+22.5, +36.5]"
-    assert t5("a.A2") == "+93.0 pp"
-    assert t5("b.B1") == "−1.0 pp" and t5("b.B1.ci975") == "[−3.4, +1.3]"
-    assert t5("b.B2") == "+0.9 pp" and t5("b.B2.ci975") == "[−2.6, +4.6]"
-    assert t5("b.succ.geometry_calibrated.baseline.static_mixed_id") == "100.0"
-    assert t5("b.succ.geometry_calibrated.baseline.slip_mixed_id") == "90.0"
-    assert t5("b.succ.best_constant_geometry.baseline.slip_mixed_id") == "94.5"
-    assert t5("b.succ.slip_robust_ff.selected.slip_mixed_id") == "93.9"
-    assert t5("b.succ.geometry_tracking.baseline.slip_mixed_id") == "92.0"
-    assert t5("b.mech.parent") == "48/60"
-    assert all(t5(f"b.mech.slip_robust_history_s{s}.{v}") == "52/60" for s in (111, 222, 333, 444, 555)
-               for v in ("selected", "reversed", "current_only", "constant"))
-    assert t5("b.seeds.slip_robust_history.final.clean") == "0.0 / 100.0 / 100.0 / 100.0 / 0.0"
-    assert V4["succ.geometry_fixed.baseline.grasp_15mm"]["text"] == "5.5"
-    assert V4["succ.geometry_calibrated.baseline.grasp_15mm"]["text"] == "94.5"
-    assert V4["succ.combined_robust_history.selected.boundary_x_minus_7"]["text"] == "65.2"
-    assert V4["succ.geometry_calibrated.baseline.boundary_x_minus_7"]["text"] == "96.5"
     ent = {r["entry"]: r for r in csv.DictReader(open(ROOT / "results/v2/summary/metrics_per_entry.csv"))
            if r["condition_or_group"] == "all"}
-    assert ent["nominal"]["n_success"] == "1565" and ent["geometry_1p5cm"]["n_success"] == "2317"
+    pct = lambda e, k: 100 * json.loads(ent[e]["terminal_reasons"]).get(k, 0) / int(ent[e]["scheduled"])  # noqa: E731
+    assert f"{pct('ablation_1p5cm_none', 'drop'):.1f}" == "10.0" and f"{pct('ablation_1p5cm_G', 'drop'):.1f}" == "0.8"
+    meth = {(r["method"], r["role"]): r for r in csv.DictReader(open(ROOT / "results/v2/summary/metrics_per_method.csv"))
+            if r["condition_or_group"] == "all"}
+    rate = lambda e: 100 * int(ent[e]["n_success"]) / int(ent[e]["scheduled"])  # noqa: E731
+    assert f"{100 * float(meth[('residual', 'selected')]['success_mean']) - rate('nominal'):.1f}" == "17.4"
+    assert t5("a.A1") == "+29.5 pp" and t5("a.A2") == "+93.0 pp"
+    assert t5("b.c.tracking_minus_calibrated.slip_mixed_ood").startswith("+7.0 pp")
+    assert t5("b.B1") == "−1.0 pp" and t5("b.B2") == "+0.9 pp"
+    assert t4("succ.combined_robust_history.selected.boundary_x_minus_7") == "65.2"
+    assert t4("succ.geometry_calibrated.baseline.boundary_x_minus_7") == "96.5"
+    fin = [float(x) for x in t5("b.seeds.slip_robust_history.final.slip_mixed_id").split(" / ")]
+    sel = [float(x) for x in t5("b.seeds.slip_robust_history.selected.slip_mixed_id").split(" / ")]
+    assert sum(s - f > 5 for s, f in zip(sel, fin)) == 3
+    tax = {}
+    for line in t5("table.b.taxonomy").splitlines()[2:]:
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        tax[cells[0]] = float(cells[3])                  # drop (%)
+    geo = [k for k in tax if k != "nominal"]
+    assert geo and all(tax[k] == 0.0 for k in geo), tax
+    # "37 drops in 103,200 geometry-based E3 episodes" is computed by scripts/final_review_build.py (README, paper R1)
+
+
+def fig1_crops():
+    """Crop the method panels out of the paper's Fig. 1 (vector PDF rendered at 500 dpi)."""
+    from PIL import Image
+
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["pdftoppm", "-r", "500", "-png", "-singlefile", str(PFIG / "fig1/pipeline.pdf"),
+                        f"{tmp}/fig1"], check=True)
+        im = Image.open(f"{tmp}/fig1.png")
+        k = im.size[0] / 2135
+        for name, box in FIG1_CROPS.items():
+            im.crop(tuple(round(v * k) for v in box)).save(FIG / f"{name}.png", optimize=True)
 
 
 def rgb(h):
@@ -69,23 +98,24 @@ class Deck:
         self.prs = Presentation()
         self.prs.slide_width, self.prs.slide_height = Inches(13.333), Inches(7.5)
         self.n = 0
-        self.script = []
+        self.cues = []
 
     def slide(self, title=None, kicker=None):
         s = self.prs.slides.add_slide(self.prs.slide_layouts[6])
         self.n += 1
         if title:
             if kicker:
-                self.text(s, kicker, 0.6, 0.38, 12, 0.4, size=15, color=BLUE, bold=True)
-            self.text(s, title, 0.6, 0.72, 12.2, 0.9, size=30, bold=True)
-            line = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.6), Inches(1.55), Inches(1.2), Inches(0.06))
+                self.text(s, kicker, 0.6, 0.38, 12, 0.4, size=16, color=BLUE, bold=True)
+            self.text(s, title, 0.6, 0.72, 12.2, 0.9, size=32, bold=True)
+            line = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.6), Inches(1.6), Inches(1.2), Inches(0.06))
             line.fill.solid()
             line.fill.fore_color.rgb = rgb(BLUE)
             line.line.fill.background()
         self.text(s, str(self.n), 12.5, 7.0, 0.5, 0.3, size=11, color=INK2, align=PP_ALIGN.RIGHT)
         return s
 
-    def text(self, s, txt, x, y, w, h, size=20, color=INK, bold=False, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP):
+    def text(self, s, txt, x, y, w, h, size=20, color=INK, bold=False, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP,
+             after=6):
         tb = s.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
         tf = tb.text_frame
         tf.word_wrap = True
@@ -103,12 +133,12 @@ class Deck:
                 r.font.size = Pt(fmt.get("size", size))
                 r.font.bold = fmt.get("bold", bold)
                 r.font.color.rgb = rgb(fmt.get("color", color))
-            p.space_after = Pt(fmt.get("after", 8) if runs else 8)
+            p.space_after = Pt(after)
         return tb
 
     def card(self, s, x, y, w, h, fill=CARD, edge=None):
         c = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
-        c.adjustments[0] = 0.06
+        c.adjustments[0] = 0.08
         c.fill.solid()
         c.fill.fore_color.rgb = rgb(fill)
         if edge:
@@ -127,158 +157,161 @@ class Deck:
             kw["height"] = Inches(h)
         return s.shapes.add_picture(str(path), Inches(x), Inches(y), **kw)
 
-    def notes(self, s, _plan, txt, wpm=130):
-        secs = round(len(txt.split()) / wpm * 60)
-        s.notes_slide.notes_text_frame.text = f"[about {secs} s at {wpm} words/min] {txt}"
-        self.script.append((self.n, secs, txt))
+    def big(self, s, items, x, y, w, gap=1.55):
+        """Up to three big numbers, each with a short label."""
+        for i, (num, label, color) in enumerate(items):
+            self.text(s, [[(num, {"bold": True, "size": 36, "color": color})], [(label, {"size": 17, "color": INK2})]],
+                      x, y + i * gap, w, gap, after=2)
+
+    def cue(self, s, seconds, words):
+        """Speaker cue card: a time budget and a few keywords, not a script."""
+        s.notes_slide.notes_text_frame.text = f"[{seconds} s]  " + "  ·  ".join(words)
+        self.cues.append((self.n, seconds, words))
+
+    def movie(self, s, path, poster, x, y, w, h):
+        """Embed a clip that starts with the slide, loops and has no sound."""
+        mv = s.shapes.add_movie(str(path), Inches(x), Inches(y), Inches(w), Inches(h),
+                                poster_frame_image=str(poster), mime_type="video/mp4")
+        sid = mv.shape_id
+        ns = "http://schemas.openxmlformats.org/presentationml/2006/main"
+        old = s._element.find(f"{{{ns}}}timing")
+        if old is not None:
+            s._element.remove(old)
+        timing = etree.fromstring(f"""
+<p:timing xmlns:p="{ns}"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">
+<p:childTnLst>
+ <p:par><p:cTn id="2" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0">
+  <p:tn val="2"/></p:cond></p:stCondLst><p:childTnLst>
+  <p:par><p:cTn id="3" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>
+   <p:par><p:cTn id="4" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="afterEffect">
+    <p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>
+     <p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="5" dur="6550" fill="hold"/>
+      <p:tgtEl><p:spTgt spid="{sid}"/></p:tgtEl></p:cBhvr></p:cmd>
+    </p:childTnLst></p:cTn></p:par>
+  </p:childTnLst></p:cTn></p:par>
+ </p:childTnLst></p:cTn></p:par>
+ <p:video><p:cMediaNode vol="80000" mute="1"><p:cTn id="6" repeatCount="indefinite" fill="hold" display="0">
+  <p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn>
+  <p:tgtEl><p:spTgt spid="{sid}"/></p:tgtEl></p:cMediaNode></p:video>
+</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>""")
+        ext = s._element.find(f"{{{ns}}}extLst")
+        if ext is not None:
+            ext.addprevious(timing)
+        else:
+            s._element.append(timing)
+        return mv
 
 
 def build():
     check()
+    fig1_crops()
     d = Deck()
 
     # 1 ---------------------------------------------------------------- title
     s = d.slide()
-    d.text(s, "Where Is the Object in the Giver's Hand?", 0.8, 0.9, 11.8, 1.0, size=40, bold=True)
-    d.text(s, "Geometric coordination and residual reinforcement learning for robust bimanual handover",
-           0.8, 1.85, 11.8, 0.6, size=20, color=INK2)
+    d.text(s, "Where Is the Object in the Giver's Hand?", 0.8, 0.85, 11.8, 1.0, size=42, bold=True)
+    d.text(s, "Robust bimanual handover: estimate the grasp first, then learn what remains", 0.8, 1.85, 11.8, 0.6,
+           size=22, color=INK2)
     d.text(s, "Yan Wen  ·  CSCI 645 Robot Manipulation, Fall 2026  ·  University of Southern California",
-           0.8, 2.6, 11.8, 0.5, size=16, color=INK2)
-    for i, k in enumerate("abcd"):
-        d.pic(s, PFIG / f"frame_{k}.png", 0.8 + i * 2.97, 3.55, w=2.85)
-    for i, lab in enumerate(["1.0 s  approach", "2.0 s  grasp", "2.9 s  shared holding", "4.8 s  receiver alone"]):
-        d.text(s, lab, 0.8 + i * 2.97, 4.7, 2.85, 0.4, size=14, color=INK2)
-    d.text(s, "Isaac Lab 3.0 · two Franka arms · parallel-jaw grippers · rigid 18 cm bar", 0.8, 5.5, 11.8, 0.4,
-           size=14, color=INK2)
-    d.notes(s, 15, "Hi, I'm Yan. My project asks a simple question about robot handover: where is the object in the "
-                   "giver's hand, and does a learned policy help the robot answer it?")
+           0.8, 2.55, 11.8, 0.5, size=16, color=INK2)
+    d.pic(s, PFIG / "frame_c.png", 2.17, 3.35, w=9.0)
+    d.cue(s, 10, ["Hi, I'm Yan", "one question: where is the object in the giver's hand?"])
 
-    # 2 ---------------------------------------------------------------- problem
-    s = d.slide("Handover fails when the object estimate is wrong", "THE PROBLEM")
-    d.card(s, 0.6, 2.0, 5.9, 1.55)
-    d.text(s, [[("Spatial error", {"bold": True, "size": 22})],
-               "The bar is not where the receiver thinks; the fingers hit the bar end."], 0.85, 2.15, 5.5, 1.4, size=18)
-    d.card(s, 0.6, 3.75, 5.9, 1.55)
-    d.text(s, [[("Timing error", {"bold": True, "size": 22})],
-               "The giver opens before the receiver holds the bar; the bar drops."], 0.85, 3.9, 5.5, 1.4, size=18)
-    d.pic(s, PFIG / "frame_c.png", 6.9, 2.0, w=5.85)
-    d.card(s, 0.6, 5.65, 12.15, 1.05, fill="EAF2FC", edge=BLUE)
-    d.text(s, "Question: when does a learned residual policy improve a geometric controller, and what does the "
-              "controller need to know about the object?", 0.85, 5.75, 11.7, 0.9, size=19, bold=True,
-           anchor=MSO_ANCHOR.MIDDLE)
-    d.notes(s, 35, "Two Franka arms with parallel-jaw grippers hand over a bar. The receiver must grasp it, and the giver "
-                   "must let go only after the receiver holds it. Two errors break this. A spatial error: the bar is not "
-                   "where the receiver thinks, so it hits the bar end. A timing error: the giver lets go too early and the "
-                   "bar drops. Residual reinforcement learning is a popular fix, so I asked when a learned residual "
-                   "actually improves a geometric controller.")
+    # 2 ---------------------------------------------------------------- problem (video)
+    s = d.slide("Handover fails when the receiver misjudges the bar", "THE PROBLEM")
+    d.movie(s, FIG / "handover.mp4", FIG / "handover_poster.png", 0.6, 1.9, 5.75, 4.95)
+    d.text(s, "same held-out case · 15 mm in-grasp offset · real time", 0.6, 6.88, 5.75, 0.35, size=12, color=INK2,
+           align=PP_ALIGN.CENTER)
+    d.card(s, 6.85, 1.95, 5.9, 1.3)
+    d.text(s, [[("Spatial error", {"bold": True, "size": 24, "color": RED})],
+               [("wrong bar estimate → the receiver hits it", {"size": 18})]], 7.1, 2.07, 5.5, 1.1)
+    d.card(s, 6.85, 3.45, 5.9, 1.3)
+    d.text(s, [[("Timing error", {"bold": True, "size": 24})],
+               [("the giver opens too early → the bar drops", {"size": 18})]], 7.1, 3.57, 5.5, 1.1)
+    d.card(s, 6.85, 5.1, 5.9, 1.75, fill="EAF2FC", edge=BLUE)
+    d.text(s, ["Where is the bar in the giver's hand?", "Does learning help find it?"], 7.1, 5.2, 5.5, 1.55, size=22,
+           bold=True, anchor=MSO_ANCHOR.MIDDLE)
+    d.cue(s, 40, ["two Franka arms, one bar", "top: fixed grasp model hits the bar end",
+                  "bottom: 0.5 s calibration → success", "two failures: collision, drop",
+                  "residual RL is the usual fix — when does it help?"])
 
     # 3 ---------------------------------------------------------------- method
-    s = d.slide("Geometry first, an optional learned correction on top", "METHOD")
-    d.pic(s, FIG / "controller.png", 0.5, 1.95, w=7.3)
-    d.text(s, [[("Four uncertainty regimes", {"bold": True, "size": 21})],
-               [("E1  ", {"bold": True, "color": BLUE}), ("object pose and release timing", {})],
-               [("E2  ", {"bold": True, "color": BLUE}), ("corrupted object sensing", {})],
-               [("E3  ", {"bold": True, "color": BLUE}), ("unknown object offset in the giver's grasp", {})],
-               [("E4  ", {"bold": True, "color": BLUE}), ("the object slips in the giver's fingers", {})]],
-           8.0, 2.0, 4.9, 2.9, size=19)
-    d.card(s, 8.0, 4.95, 4.75, 1.75)
-    d.text(s, ["Frozen protocol per regime", "Fresh held-out cases, matched training",
-               "Tuned constant offsets as controls", "Paired bootstrap, Bonferroni 97.5% CIs"],
-           8.2, 5.05, 4.4, 1.6, size=15, color=INK2)
-    d.notes(s, 45, "The controller has a training-free geometric part. It aligns the receiver to the estimated grasp "
-                   "point, anchors shared holding, and opens the giver only when the receiver's grasp is stable. The bar "
-                   "estimate comes from the giver's kinematics: a fixed grasp transform, a half-second calibration, or "
-                   "continuous tracking. On top, PPO can add a bounded two-centimeter correction, with or without four "
-                   "frames of history. I tested four kinds of uncertainty, each with a frozen protocol, fresh held-out "
-                   "cases, matched training, tuned constant offsets as controls, and paired bootstrap statistics.")
+    s = d.slide("Estimate the grasp, align, hold, then release", "METHOD")
+    d.pic(s, FIG / "method_geometry.png", 0.6, 1.9, h=5.25)
+    d.pic(s, FIG / "method_residual.png", 7.05, 1.95, w=5.6)
+    d.pic(s, FIG / "method_regimes.png", 7.6, 4.2, h=2.85)
+    d.cue(s, 45, ["training-free: ① estimate (fixed / 0.5 s calibration / tracking)", "② align ③ hold ④ release gate",
+                  "optional PPO residual, ±2 cm, never sees the offset",
+                  "four regimes E1–E4, each harder", "controls: tuned constant, input profiles, preregistered tests"])
 
-    # 4 ---------------------------------------------------------------- E1
-    s = d.slide("The residual helps a weak controller, not a strong one", "E1  POSE AND TIMING")
-    d.pic(s, FIG / "e1_bars.png", 0.6, 1.95, w=7.6)
-    d.text(s, [[("+17.4 pp", {"bold": True, "size": 34, "color": ORANGE})],
-               "residual on the nominal script",
-               [("−0.4 pp", {"bold": True, "size": 34, "color": ORANGE})],
-               "residual on geometry: behaves like a constant −1 to −2.5 mm offset",
-               [("37 drops in 103,200", {"bold": True, "size": 26, "color": BLUE})],
-               "geometry-based episodes in E3: the contact-gated release prevents drops"],
-           8.6, 2.0, 4.3, 4.8, size=16, color=INK2)
-    d.notes(s, 35, "First, pose and timing errors. On the weak nominal script, the residual helps a lot: from 65 to 83 "
-                   "percent. But geometry alone reaches 96.5, the residual on top does not improve it, and a tuned constant "
-                   "offset does better. That learned residual was almost a constant. The release gate also does its job: "
-                   "later, 37 drops in more than a hundred thousand geometry episodes. With corrupted sensing, knowing the giver's "
-                   "grasp transform was enough: that baseline and every learned policy on it reached 100 percent.")
+    # 4 ---------------------------------------------------------------- R1
+    s = d.slide("Contact-gated release removes drops", "R1  RELEASE GATE")
+    d.pic(s, FIG / "r1_gate.png", 0.5, 2.05, w=7.7)
+    d.big(s, [("10.0% → 0.8%", "drops in E1, gate alone", INK),
+              ("37 in 103,200", "drops in E3, geometry-based", BLUE),
+              ("0", "geometry drops under slip (E4)", BLUE)], 8.75, 2.0, 4.2)
+    d.cue(s, 30, ["gate: giver opens only when the receiver holds", "drops 10 → 0.8 %",
+                  "alignment fixes collisions", "together 96.6 %, no drops", "holds in every regime"])
 
-    # 5 ---------------------------------------------------------------- E3
-    s = d.slide("Unknown offset: calibrating the grasp transform wins", "E3  UNKNOWN OFFSET")
-    d.pic(s, FIG / "study_a_sweep.png", 0.6, 1.9, w=7.3)
-    d.text(s, [[("+29.5 pp", {"bold": True, "size": 34, "color": BLUE})],
-               "calibrated − fixed, matched ablation, mixed condition (97.5% CI [+22.5, +36.5])",
-               [("+93.0 pp", {"bold": True, "size": 34, "color": BLUE})],
-               "at a 15 mm offset",
-               [("≤ +1.5 pp,  −31 pp", {"bold": True, "size": 26, "color": ORANGE})],
-               "history residual on top: no significant gain; large loss outside its training range"],
-           8.3, 1.95, 4.6, 4.9, size=16, color=INK2)
-    d.notes(s, 50, "Next, I made the bar's position inside the giver's grasp unknown. With the fixed grasp transform, "
-                   "success at a 15-millimeter offset falls to almost zero. A half-second calibration fixes it. A matched "
-                   "factorial ablation isolates this: calibration alone adds 29.5 points on the mixed condition and 93 "
-                   "points at 15 millimeters, both far above zero. Learned residuals on top add at most one and a half "
-                   "points, which is not significant, and the history policy loses 31 points at an offset outside its "
-                   "training range.")
+    # 5 ---------------------------------------------------------------- R2
+    s = d.slide("The in-hand estimate decides success", "R2  IN-HAND ESTIMATE")
+    d.pic(s, FIG / "r2_calibration.png", 0.4, 2.15, w=8.0)
+    d.big(s, [("+93.0 pp", "0.5 s calibration at 15 mm", BLUE),
+              ("+29.5 pp", "on mixed unknown offsets", BLUE),
+              ("+7.0 pp", "tracking after a slip", BLUE)], 8.95, 2.0, 4.0)
+    d.cue(s, 40, ["with drops gone, failures are collisions = wrong estimate",
+                  "fixed model collapses past 5 mm", "half-second calibration fixes it: +93 at 15 mm",
+                  "matched ablation: the giver reference carries the gain", "slip: tracking +7"])
 
-    # 6 ---------------------------------------------------------------- E4
-    s = d.slide("Under slip, re-estimate the grasp; memory adds nothing", "E4  IN-GRASP SLIP")
-    d.pic(s, FIG / "slip_contrasts.png", 0.6, 1.9, w=7.6)
-    d.text(s, "Paired differences, selected checkpoints. Blue: preregistered primary contrasts (97.5% CI). "
-              "Gray: exploratory (95% CI).", 0.6, 5.45, 7.6, 0.7, size=13, color=INK2)
-    d.text(s, [[("90.0%", {"bold": True, "size": 30, "color": ORANGE})],
-               "one-shot calibration after a slip (100% without)",
-               [("92–94.5%", {"bold": True, "size": 30, "color": BLUE})],
-               "tracking, +4 mm constant, memoryless residual",
-               [("60/60 identical", {"bold": True, "size": 26, "color": INK})],
-               "history reversed, current frame repeated, or a fitted constant: same outcome on every case"],
-           8.6, 2.0, 4.3, 4.9, size=16, color=INK2)
-    d.notes(s, 55, "A one-shot calibration assumes the grasp stays put. So I made the bar physically slide in the "
-                   "giver's fingers after calibration, driven by a regulated force against friction. The one-shot "
-                   "controller drops from 100 to 90 percent. Does memory help? No. History against the same policy "
-                   "without history, and history against a controller that keeps re-estimating the grasp: both intervals "
-                   "include zero. What helps is simpler: tracking, a four-millimeter constant, or a memoryless residual "
-                   "recover most of the loss, and the history policies were unstable: two of five final checkpoints collapsed. "
-                   "When I reversed the history, repeated the current frame, or replaced the "
-                   "policy with a constant, every case had the same outcome. The policies learned a bias, not memory.")
+    # 6 ---------------------------------------------------------------- R3
+    s = d.slide("Learning helps only a weak controller", "R3  LEARNED RESIDUAL")
+    d.pic(s, FIG / "r3_residual.png", 0.5, 2.0, w=7.6)
+    d.big(s, [("+17.4 pp", "residual on the nominal script", ORANGE),
+              ("≈ constant", "on a good estimate, in E1–E4", INK)], 8.75, 2.2, 4.2, gap=1.8)
+    d.cue(s, 35, ["weak parent: residual +17, follows the object", "strong parent: no gain over a tuned constant",
+                  "it learns a fixed −1 to −2.5 mm shift", "same in E3 and E4"])
 
-    # 7 ---------------------------------------------------------------- takeaway
-    s = d.slide("Estimate where the object is, then learn what remains", "TAKEAWAY")
-    items = [("1", "Estimate the object pose in the giver's frame; keep it fresh.",
-              "+29.5 pp from a 0.5 s calibration; tracking under slip"),
-             ("2", "Gate the giver's release on measured receiver stability.",
-              "no premature releases; 37 drops in 103,200 geometry-based episodes"),
-             ("3", "Treat learned residuals as a second layer, tested against constants.",
-              "helped only a weak or stale controller; no gain from memory")]
+    # 7 ---------------------------------------------------------------- R4
+    s = d.slide("Observation history brings no measurable gain", "R4  MEMORY")
+    d.text(s, "4 preregistered tests: no gain", 0.6, 1.95, 6.4, 0.5, size=20, bold=True)
+    d.pic(s, FIG / "r4_history.png", 0.5, 2.55, w=6.6)
+    d.text(s, "3 of 5 seeds collapse late in training", 7.55, 1.95, 5.3, 0.5, size=20, bold=True)
+    d.pic(s, FIG / "r4_seeds.png", 7.55, 2.45, w=5.1)
+    d.text(s, [[("−31.3 pp", {"bold": True, "size": 22, "color": ORANGE}),
+                ("  outside the training range (E3, x = −7 mm)", {"size": 17, "color": INK2})]],
+           0.6, 6.35, 6.6, 0.5)
+    d.cue(s, 35, ["history should infer offset or slip", "all four intervals include zero",
+                  "reverse / repeat / constant: same outcome", "fails outside training range, unstable training"])
+
+    # 8 ---------------------------------------------------------------- takeaway
+    s = d.slide("Estimate first, then learn what remains", "TAKEAWAY")
+    items = [("1", "Estimate the grasp and keep it fresh", "calibration +29.5 pp · tracking under slip"),
+             ("2", "Gate the release on receiver contact", "drops 10.0% → 0.8%"),
+             ("3", "Test learning against a constant", "a residual ≈ constant on a good estimate · memory adds nothing")]
     for i, (num, head, sub) in enumerate(items):
         y = 2.0 + i * 1.45
         d.card(s, 0.6, y, 12.15, 1.25)
-        d.text(s, num, 0.85, y + 0.17, 0.6, 0.9, size=36, bold=True, color=BLUE)
-        d.text(s, [[(head, {"bold": True, "size": 21})], [(sub, {"size": 16, "color": INK2})]],
-               1.6, y + 0.15, 11.0, 1.0)
-    d.text(s, "Code, raw records, checkpoints and videos: github.com/ywen0511/CSCI645-Project", 0.6, 6.55, 12.1, 0.4,
-           size=15, color=INK2)
-    d.notes(s, 25, "So the decisive quantity is where the object is in the giver's hand. Estimate it explicitly and keep "
-                   "it fresh, gate the release on contact, and treat learned correction as a second layer that must beat a "
-                   "constant offset. Code, data and videos are public. Thank you.")
+        d.text(s, num, 0.9, y + 0.17, 0.6, 0.9, size=38, bold=True, color=BLUE)
+        d.text(s, [[(head, {"bold": True, "size": 24})], [(sub, {"size": 17, "color": INK2})]], 1.7, y + 0.14, 10.9,
+               1.0, after=2)
+    d.text(s, "Code, raw records, checkpoints and videos: github.com/ywen0511/CSCI645-Project", 0.6, 6.5, 12.1, 0.4,
+           size=16, color=INK2)
+    d.cue(s, 20, ["knowing where the object is matters most", "estimate, gate, then learn — and beat a constant",
+                  "thank you"])
 
     OUT.mkdir(parents=True, exist_ok=True)
     d.prs.save(OUT / "talk.pptx")
-    total = sum(sec for _, sec, _ in d.script)
-    words = sum(len(t.split()) for _, _, t in d.script)
-    lines = ["# Final talk script (4 min 30 s, no Q&A)", "",
-             f"{words} words: about {total // 60} min {total % 60:02d} s at 130 words per minute, which leaves "
-             f"{270 - total} s of the 4 min 30 s for pauses and slide changes.", ""]
+    total = sum(sec for _, sec, _ in d.cues)
+    lines = ["# Talk cue cards (4 min 30 s, no Q&A)", "",
+             f"Planned {total // 60} min {total % 60:02d} s, which leaves {270 - total} s for slide changes. "
+             "Keywords only: speak freely, do not read.", ""]
     t = 0
-    for n, sec, txt in d.script:
-        lines += [f"## Slide {n}  ({t // 60}:{t % 60:02d}–{(t + sec) // 60}:{(t + sec) % 60:02d}, {sec} s)", "", txt, ""]
+    for n, sec, words in d.cues:
+        lines += [f"## Slide {n}  ({t // 60}:{t % 60:02d}–{(t + sec) // 60}:{(t + sec) % 60:02d})", ""]
+        lines += [f"- {w}" for w in words] + [""]
         t += sec
-    (OUT / "script.md").write_text("\n".join(lines))
-    print(f"{d.n} slides, {total} s, {words} words")
+    (OUT / "cues.md").write_text("\n".join(lines))
+    print(f"{d.n} slides, {total} s planned")
 
 
 if __name__ == "__main__":

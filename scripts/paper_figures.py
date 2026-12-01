@@ -773,17 +773,234 @@ def e1_bars(path: Path, width=6.0, height=3.2, fs=15.0):
     plt.close(fig)
 
 
-def talk(out: Path):
+def talk_r1(path: Path, width=7.4, height=4.2, fs=17.0):
+    """R1: E1 module ablation, exclusive terminal outcomes (same data as paper Fig. 3a)."""
+    style(fs)
+    rows = [("no module", v2_outcome("ablation_1p5cm_none")), ("release gate", v2_outcome("ablation_1p5cm_G")),
+            ("alignment", v2_outcome("ablation_1p5cm_A")), ("gate + alignment", v2_outcome("ablation_1p5cm_AG"))]
+    cats = [("success", SUCCESS_C), ("collision", COLLIDE_C), ("drop", DROP_C), ("other", OTHER_C)]
+    fig, ax = plt.subplots(figsize=(width, height))
+    for i, (lab, vals) in enumerate(rows):
+        y = len(rows) - 1 - i
+        left = 0
+        for (cname, col), v in zip(cats, vals):
+            ax.barh(y, v, left=left, height=0.62, color=col, edgecolor="white", lw=1.5, zorder=2)
+            if cname == "drop":
+                ax.text(101.5, y, f"{v:.1f}%", ha="left", va="center", fontsize=fs, color=DROP_C, fontweight="bold")
+            left += v
+        ax.text(-2, y, lab, ha="right", va="center", fontsize=fs)
+    ax.text(101.5, len(rows) - 0.35, "drops", ha="left", va="bottom", fontsize=fs - 2, color=INK2)
+    ax.set_yticks([])
+    ax.spines["left"].set_visible(False)
+    ax.set_xlim(0, 100)
+    ax.set_ylim(-0.5, len(rows) - 0.1)
+    ax.set_xlabel("E1 held-out episodes (%)")
+    ax.grid(axis="x", color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    h = [plt.Rectangle((0, 0), 1, 1, color=c) for _, c in cats]
+    ax.legend(h, [c for c, _ in cats], loc="upper center", bbox_to_anchor=(0.42, -0.2), ncol=4, frameon=False,
+              handlelength=1.0, handletextpad=0.4, columnspacing=1.2, fontsize=fs - 2)
+    fig.savefig(path)
+    plt.close(fig)
+    return rows
+
+
+def talk_r2(path: Path, width=7.4, height=4.4, fs=17.0):
+    """R2: E3 matched ablation, fixed vs calibrated at the 25 mm bound (paper Fig. 4c)."""
+    style(fs)
+    xs = [0, 2, 5, 10, 15]
+    conds = ["clean", "grasp_2mm", "grasp_5mm", "grasp_10mm", "grasp_15mm"]
+    fig, ax = plt.subplots(figsize=(width, height))
+    ys = {}
+    for cfg, col, lab in [("ema0p2_fixed_a25", GRAY, "fixed grasp model"), ("ema0p2_cal050_a25", BLUE, "0.5 s calibration")]:
+        ys[cfg] = [float(txt(V5, f"a.succ.{cfg}.{c}")) for c in conds]
+        ax.plot(xs, ys[cfg], "-o", color=col, lw=3, ms=10, mec="white", mew=1.5, zorder=3)
+        ax.text(15.6, ys[cfg][-1], lab, va="center", ha="left", fontsize=fs, color=col, fontweight="bold")
+    ax.annotate("", xy=(15, ys["ema0p2_cal050_a25"][-1] - 3), xytext=(15, ys["ema0p2_fixed_a25"][-1] + 3),
+                arrowprops=dict(arrowstyle="-|>", color=BLUE, lw=2, mutation_scale=18))
+    ax.set_xticks(xs)
+    ax.set_xlim(-0.8, 15.8)
+    ax.set_ylim(-4, 106)
+    ax.set_yticks([0, 25, 50, 75, 100])
+    ax.set_xlabel("unknown in-grasp offset (mm)")
+    ax.set_ylabel("E3 held-out success (%)")
+    ax.grid(axis="y", color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    fig.savefig(path)
+    plt.close(fig)
+    return ys
+
+
+def talk_r3(path: Path, width=7.4, height=4.4, fs=17.0):
+    """R3: learned residual vs tuned constant on a weak and a strong E1 parent (paper Fig. 6a, first two rows)."""
+    style(fs)
+    (_, np_, nr, nc), (_, gp, gr, gc) = residual_rows()[:2]
+    groups = [("weak: nominal script", [("parent", np_, GRAY), ("+ tuned constant", nc, BLUE),
+                                         ("+ PPO residual", nr, ORANGE)]),
+              ("strong: geometry", [("parent", gp, GRAY), ("+ tuned constant", gc, BLUE),
+                                    ("+ PPO residual", gr, ORANGE)])]
+    fig, ax = plt.subplots(figsize=(width, height))
+    y = 0
+    ticks = []
+    for gname, bars in groups:
+        ax.text(0, y, gname, ha="left", va="center", fontsize=fs, fontweight="bold", color=INK)
+        y -= 0.85
+        for lab, v, col in bars:
+            ax.barh(y, v, height=0.62, color=col, zorder=2)
+            ax.text(v + 1, y, f"{v:.1f}%", va="center", ha="left", fontsize=fs - 1)
+            ax.text(-1.5, y, lab, va="center", ha="right", fontsize=fs - 1)
+            ticks.append(y)
+            y -= 0.78
+        y -= 0.45
+    ax.set_xlim(0, 112)
+    ax.set_ylim(y + 0.6, 0.45)
+    ax.set_yticks([])
+    ax.spines["left"].set_visible(False)
+    ax.set_xlabel("E1 held-out success (%)")
+    ax.grid(axis="x", color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    fig.savefig(path)
+    plt.close(fig)
+    return groups
+
+
+def talk_r4(path: Path, width=6.3, height=4.0, fs=16.0):
+    """R4: the four preregistered history contrasts (paper Fig. 7a without the boundary row)."""
+    style(fs)
+    rows = memory_rows()[:4]
+    fig, ax = plt.subplots(figsize=(width, height))
+    for i, (lab, d, (lo, hi)) in enumerate(rows):
+        y = len(rows) - 1 - i
+        ax.plot([lo, hi], [y, y], color=ORANGE, lw=3.2, solid_capstyle="round", zorder=2)
+        ax.plot([d], [y], "o", ms=11, color=ORANGE, mec="white", mew=1.5, zorder=3)
+        ax.text(hi + 0.3, y, f"{d:+.1f}".replace("-", "−"), va="center", ha="left", fontsize=fs - 1, color=INK2)
+    ax.axvline(0, color=INK, lw=1.4, zorder=1)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0].replace("$-$", "−") for r in rows][::-1])
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    ax.set_xlim(-5, 6.5)
+    ax.set_xticks([-4, -2, 0, 2, 4, 6])
+    ax.set_xlabel("history minus control (pp)")
+    ax.grid(axis="x", color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    fig.savefig(path)
+    plt.close(fig)
+    return rows
+
+
+def talk_seeds(path: Path, width=5.6, height=4.0, fs=16.0):
+    """R4: E4 history policy per seed, selected vs final checkpoint (paper Fig. 7b)."""
+    style(fs)
+    sel = [float(x) for x in txt(V5, "b.seeds.slip_robust_history.selected.slip_mixed_id").split(" / ")]
+    fin = [float(x) for x in txt(V5, "b.seeds.slip_robust_history.final.slip_mixed_id").split(" / ")]
+    fig, ax = plt.subplots(figsize=(width, height))
+    for i, (s, f) in enumerate(zip(sel, fin)):
+        y = 4 - i
+        if s - f > 5:
+            ax.annotate("", xy=(f, y), xytext=(s, y), arrowprops=dict(arrowstyle="-|>", color=ORANGE, lw=2.2,
+                                                                       mutation_scale=16, shrinkA=6, shrinkB=6))
+        ax.plot([f], [y], "o", ms=11, color=ORANGE, mec="white", mew=1.5, zorder=3)
+        ax.plot([s], [y], "o", ms=13, mfc="none", mec=BLUE, mew=2.4, zorder=4)
+    ax.set_yticks(range(5))
+    ax.set_yticklabels([f"seed {k}" for k in range(1, 6)][::-1])
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("E4 history policy success (%)")
+    ax.grid(axis="x", color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    h = [plt.Line2D([], [], marker="o", mfc="none", mec=BLUE, mew=2.4, ls="none", ms=11, label="best checkpoint"),
+         plt.Line2D([], [], marker="o", color=ORANGE, ls="none", ms=10, label="end of training")]
+    ax.legend(handles=h, loc="lower center", bbox_to_anchor=(0.45, 1.0), frameon=False, ncol=2, fontsize=fs - 2,
+              handletextpad=0.2, columnspacing=1.0)
+    fig.savefig(path)
+    plt.close(fig)
+    return sel, fin
+
+
+def talk_video(videos: Path, out: Path, scale=2):
+    """Problem-slide clip: the Fig. 8 case, fixed (top) vs calibrated (bottom), real time, then a 1.5 s hold.
+
+    Writes handover.mp4 and handover_poster.png (the last frame) to `out`."""
+    import imageio
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    clips = {}
+    for k, name in SCENE_VIDEOS.items():
+        side = json.loads((videos / name.replace(".mp4", ".json")).read_text())
+        assert side["replay_matches_evaluation"], name
+        reader = imageio.get_reader(str(videos / name), "ffmpeg")
+        clips[k] = ([np.asarray(f) for f in reader], side["replay_outcome"])
+        reader.close()
+    fx, fo = clips["fixed"]
+    cx, co = clips["calibrated"]
+    assert fo["terminal_reason"] == "prohibited_collision" and co["success"]
+    crop = (250, 112, 770, 332)                        # 520 x 220 px: both grippers and the bar
+    pw, ph = (crop[2] - crop[0]) * scale, (crop[3] - crop[1]) * scale
+    gap = 16
+    W, H = pw, 2 * ph + gap
+    fonts = "/System/Library/Fonts/Supplemental/"
+    big = ImageFont.truetype(fonts + "Arial Bold.ttf", 40)
+    mid = ImageFont.truetype(fonts + "Arial.ttf", 34)
+
+    def badge(dr, xy, text, fill, anchor="ra"):
+        box = dr.textbbox(xy, text, font=big, anchor=anchor)
+        dr.rounded_rectangle((box[0] - 14, box[1] - 10, box[2] + 14, box[3] + 10), radius=12, fill=fill)
+        dr.text(xy, text, font=big, fill="white", anchor=anchor)
+
+    def panel(img, label, t, phase=None, tag=None, tag_fill=None, dim=False):
+        im = Image.fromarray(img[crop[1]:crop[3], crop[0]:crop[2]]).resize((pw, ph), Image.LANCZOS)
+        if dim:
+            im = Image.blend(im, Image.new("RGB", im.size, "white"), 0.35)
+        dr = ImageDraw.Draw(im)
+        badge(dr, (22, 20), label, "#3d3c3a", anchor="la")
+        dr.text((pw - 22, ph - 18), f"{t:.2f} s", font=mid, fill="#0b0b0b", anchor="rd")
+        if phase:
+            dr.text((22, ph - 18), phase, font=mid, fill="#0b0b0b", anchor="ld")
+        if tag:
+            badge(dr, (pw - 22, 20), tag, tag_fill)
+        return im
+
+    def phase(t):
+        return "approach" if t < 2.0 else "close" if t < 3.0 else "giver releases" if t < 3.8 else "receiver holds alone"
+
+    n_hold = 30
+    frames = []
+    for i in range(len(cx) + n_hold):
+        t = min(i, len(cx) - 1) / 20.0
+        j = min(i, len(fx) - 1)
+        hit = i >= len(fx) - 1
+        top = panel(fx[j], "fixed grasp model", j / 20.0, None if hit else phase(j / 20.0),
+                    "collision" if hit else None, "#d9493a", dim=i > len(fx) - 1)
+        done = i >= len(cx) - 1
+        bot = panel(cx[min(i, len(cx) - 1)], "0.5 s calibration", t, phase(t),
+                    "success" if done else None, "#3a9a5b")
+        canvas = Image.new("RGB", (W, H), "white")
+        canvas.paste(top, (0, 0))
+        canvas.paste(bot, (0, ph + gap))
+        frames.append(np.asarray(canvas))
+    out.mkdir(parents=True, exist_ok=True)
+    imageio.mimwrite(str(out / "handover.mp4"), frames, fps=20, codec="libx264", quality=9, macro_block_size=8,
+                     pixelformat="yuv420p", ffmpeg_params=["-movflags", "+faststart"])
+    Image.fromarray(frames[-1]).save(out / "handover_poster.png", optimize=True)
+    return {"frames": len(frames), "seconds": len(frames) / 20.0, "size": (W, H)}
+
+
+def talk(out: Path, videos: Path | None = None):
     out.mkdir(parents=True, exist_ok=True)
     global style
     serif_style = style
     style = lambda fs=8.0: serif_style(fs, sans=True)  # noqa: E731
     plt.rcParams["savefig.dpi"] = 250
-    e1_bars(out / "e1_bars.png")
-    study_a(out / "study_a_sweep.png", width=6.4, height=3.7, fs=15)
-    contrasts(out / "slip_contrasts.png", width=7.0, height=4.3, fs=17, keep=[0, 1, 7, 5], xlim=(-4.5, 9.8))
-    seeds(out / "history_seeds.png", width=6.2, height=2.8, fs=14)
+    vals = {"r1": talk_r1(out / "r1_gate.png"), "r2": talk_r2(out / "r2_calibration.png"),
+            "r3": talk_r3(out / "r3_residual.png"), "r4": talk_r4(out / "r4_history.png"),
+            "seeds": talk_seeds(out / "r4_seeds.png")}
     style = serif_style
+    if videos:
+        vals["video"] = talk_video(videos, out)
+    return vals
 
 
 def main():
@@ -798,7 +1015,7 @@ def main():
     for name, v in paper(a.out).items():
         print(name, json.dumps(v, default=str))
     if a.talk:
-        talk(ROOT / "report/talk/figures")
+        print("talk", json.dumps(talk(ROOT / "report/talk/figures", a.videos), default=str))
     if a.probe_traces:
         slip_mechanism(json.loads(a.probe_traces.read_text()), a.out / "slip_mechanism.pdf")
     if a.videos:
