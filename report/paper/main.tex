@@ -79,9 +79,9 @@ in-grasp offset cuts handover success from 100\% to 40.5\% in our task.
 Two challenges stand in the way. The first is the hidden pose itself. Contact sets it when the giver closes, it can
 change during the transfer, and the only direct evidence is a noisy, biased measurement. The second is the role of
 learning. Residual reinforcement learning adds a learned correction to a hand-designed
-controller~\cite{johannink2019residual,silver2018residual}, and learned handover and bimanual policies infer the
-object pose from observations~\cite{frau2025handover,li2025maniptrans}. Such policies compensate for the hidden pose
-implicitly. Their correction may follow the object, or it may only encode a fixed bias. A comparison with the nominal
+controller~\cite{johannink2019residual,silver2018residual}. Learned handover and bimanual policies read the object
+pose directly from the simulator~\cite{frau2025handover,li2025maniptrans}. Under real sensing the pose is hidden, and
+a policy must compensate for it implicitly. Its correction may follow the object, or it may only encode a fixed bias. A comparison with the nominal
 controller alone cannot tell the two apart.
 
 We address both challenges in a controlled two-arm handover in Isaac Lab~\cite{mittal2025isaaclab}
@@ -110,7 +110,8 @@ Code, raw records, checkpoints and videos are public~\cite{repo2026}.
 \section{Related Work}
 
 \textbf{Handover.} Handover research studies grasp choice, timing and release
-coordination~\cite{ortenzi2021handover,strabala2013handover}. Learned policies perform dexterous handover of unseen
+coordination~\cite{ortenzi2021handover,strabala2013handover}. In human handovers, the giver's grip force follows the
+load the receiver takes~\cite{chan2012grip}. Learned policies perform dexterous handover of unseen
 objects under motion perturbations~\cite{frau2025handover}, and bimanual benchmarks include handover
 tasks~\cite{chen2022bidexhands}. These systems handle pose and timing errors inside one learned policy. We use
 parallel-jaw grippers and isolate the geometric core of the problem: where the object is in the giver's grasp, and
@@ -277,7 +278,7 @@ E4 & in-grasp slip after calibration (0 to $+8$\,mm) & 1,400 & 5 \\
 
 \textbf{Preregistered held-out tests.} For each regime, the suites, seeds, baselines, selection rules and analysis
 script were frozen in a tagged commit before the final evaluation. Each condition has 200 fresh base cases, and every
-method runs on the same cases. We estimate differences with a paired bootstrap over seeds and cases (10,000 draws).
+method runs on the same cases. We estimate differences with a paired bootstrap~\cite{efron1993bootstrap} over seeds and cases (10,000 draws).
 Primary contrasts are fixed in advance. From E2 on, each regime has two, with Bonferroni 97.5\% intervals; other
 intervals are 95\%.
 
@@ -439,7 +440,8 @@ residual run costs about 21 A100-minutes, plus seeds and validation. Three pract
 object pose in the giver's frame and refresh it while the giver holds the object. Second, gate the giver's release on
 a stable receiver grasp. Third, compare any learned residual with a tuned constant offset and input controls.
 
-\textbf{Outlook.} Learned dexterous handover infers the object pose from perception and contact~\cite{frau2025handover}.
+\textbf{Outlook.} Learned dexterous handover reads the object pose from the simulator~\cite{frau2025handover}; on
+hardware, that pose is hidden.
 Our results suggest a division of labor. An explicit in-hand estimate handles what kinematics and measurement can
 recover. A learned layer handles what the estimate cannot represent, such as rotational slip, deformation or
 regrasps. Residual learning fits that layer~\cite{johannink2019residual,silver2018residual}.
