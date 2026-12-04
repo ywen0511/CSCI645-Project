@@ -1,0 +1,739 @@
+\documentclass[conference,letterpaper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,nameinlink]{cleveref}
+\usepackage{microtype}
+
+\definecolor{vblue}{HTML}{2a78d6}
+\definecolor{vorange}{HTML}{eb6834}
+\definecolor{vaqua}{HTML}{1baf7a}
+\definecolor{vgray}{HTML}{8a8984}
+\definecolor{vink}{HTML}{52514e}
+
+\newcommand{\pp}{\,pp}
+\newcommand{\ci}[2]{\mbox{$[#1,\,#2]$}}
+\newcommand{\cond}[1]{\textsf{\small #1}}
+\crefname{figure}{Fig.}{Figs.}
+\crefname{table}{Table}{Tables}
+\crefname{section}{Sec.}{Secs.}
+\crefname{appendix}{App.}{Apps.}
+
+\begin{document}
+
+\title{Where Is the Object in the Giver's Hand?\\ Geometric Coordination and Residual Reinforcement Learning for Robust Bimanual Handover}
+
+\author{\IEEEauthorblockN{Yan Wen}
+\IEEEauthorblockA{CSCI 645 Robot Manipulation, Fall 2026\\
+University of Southern California}}
+
+\maketitle
+
+\begin{abstract}
+A robot-to-robot handover fails in two ways: the receiver misses the object, or the giver lets go too early. Both
+failures trace back to one hidden quantity, the pose of the object in the giver's hand. We make this quantity
+explicit. Our training-free geometric module estimates the object pose in the giver's grasp and aligns the receiver
+to it. It opens the giver only after the receiver holds the object stably. A PPO residual can add bounded corrections
+on top. We test the approach on a two-arm Franka handover in Isaac Lab. Four regimes make the object pose
+progressively harder to know: pose and timing errors, corrupted sensing, an unknown in-grasp offset, and a physical
+slip. All regimes use preregistered held-out tests. Contact-gated release nearly eliminates drops in every regime. The in-hand
+estimate decides spatial success. A 0.5\,s calibration raises success by 29.5\pp{} with unknown offsets and by
+93.0\pp{} at a 15\,mm offset. Continuous tracking recovers losses from slip. A learned residual lifts a weak
+nominal controller from 65.2\% to 82.6\%. On top of a good estimate, it performs like a tuned constant offset, and
+observation history brings no measurable gain. Robust handover starts with knowing where the object is in the giver's
+hand.
+\end{abstract}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1/pipeline.pdf}
+\caption{Overview. \textbf{Left:} the receiver must grasp a bar whose pose in the giver's hand depends on a hidden
+in-grasp offset $\delta$; four regimes make the bar pose $p$ progressively harder to know. \textbf{Middle:} our training-free
+module estimates $\delta$ (fixed, 0.5\,s calibration or tracking), aligns the receiver to the estimated grasp point,
+anchors shared holding and opens the giver only after a stable receiver grasp. \textbf{Right:} an optional PPO
+residual adds a bounded correction; tuned constants, input controls and preregistered held-out tests measure what it
+adds. \textbf{Bottom:} the four findings.}
+\label{fig:pipeline}
+\end{figure*}
+
+\section{Introduction}
+
+Passing an object from one robot hand to another is a basic bimanual skill. It fails in two
+ways~\cite{ortenzi2021handover,strabala2013handover}. A \emph{spatial} error leaves the receiving gripper
+misaligned, so it hits the object or grasps it badly. A \emph{timing} error lets the giver open before the receiver
+holds the object, so the object drops.
+
+Both errors have one source: the receiver does not know exactly where the object sits in the giver's hand. This
+in-hand pose is never measured directly. It moves away from the nominal grasp when the giver grasps off-center, when
+the object sensor is biased, or when the object slips. Small errors matter. With a fixed grasp model, a 10\,mm
+in-grasp offset cuts handover success from 100\% to 40.5\% in our task.
+
+Two challenges stand in the way. The first is the hidden pose itself. Contact sets it when the giver closes, it can
+change during the transfer, and the only direct evidence is a noisy, biased measurement. The second is the role of
+learning. Residual reinforcement learning adds a learned correction to a hand-designed
+controller~\cite{johannink2019residual,silver2018residual}. Learned handover and bimanual policies read the object
+pose directly from the simulator~\cite{frau2025handover,li2025maniptrans}. Under real sensing the pose is hidden, and
+a policy must compensate for it implicitly. Its correction may follow the object, or it may only encode a fixed bias. A comparison with the nominal
+controller alone cannot tell the two apart.
+
+We address both challenges in a controlled two-arm handover in Isaac Lab~\cite{mittal2025isaaclab}
+(\cref{fig:pipeline}). We make three contributions. First, a training-free geometric module estimates the in-hand
+pose explicitly. It predicts the object from the giver's kinematics and corrects the prediction with a 0.5\,s
+calibration and optional tracking. It then aligns the receiver to the estimated grasp point and opens the giver only
+after the receiver holds stably. Second, four uncertainty regimes make the object pose progressively harder to know,
+from pose and timing errors to a physical slip. Contact and friction produce every offset and slip; we never
+teleport the object. Third, every learned PPO residual~\cite{schulman2017ppo} faces a tuned constant offset, input
+controls and its own untrained checkpoint, in preregistered held-out tests. Together, these features separate what
+geometry provides from what learning adds.
+
+Our main findings are:
+\begin{itemize}\setlength\itemsep{1pt}
+\item \textbf{Contact-gated release nearly eliminates drops.} In E1 it cuts drops from 10.0\% to 0.8\% of episodes,
+and no geometry-based controller drops the bar in E4.
+\item \textbf{The in-hand estimate decides spatial success.} Giver kinematics remove all sensing failures. A 0.5\,s
+calibration adds 29.5\pp{} with unknown offsets and 93.0\pp{} at 15\,mm. Tracking recovers 7.0\pp{} after a slip.
+\item \textbf{A learned residual helps only a weak controller.} It adds 17.4\pp{} to the nominal controller and beats
+a tuned constant by 13.3\pp. On a good estimate, it performs like a tuned constant offset.
+\item \textbf{Observation history brings no measurable gain.} The policies ignore their memory, fail outside the
+training support and degrade late in training.
+\end{itemize}
+Code, raw records, checkpoints and videos are public~\cite{repo2026}.
+
+\section{Related Work}
+
+\textbf{Handover.} Handover research studies grasp choice, timing and release
+coordination~\cite{ortenzi2021handover,strabala2013handover}. In human handovers, the giver's grip force follows the
+load the receiver takes~\cite{chan2012grip}. Learned policies perform dexterous handover of unseen
+objects under motion perturbations~\cite{frau2025handover}, and bimanual benchmarks include handover
+tasks~\cite{chen2022bidexhands}. These systems handle pose and timing errors inside one learned policy. We use
+parallel-jaw grippers and isolate the geometric core of the problem: where the object is in the giver's grasp, and
+when the giver may open. This separation lets us measure how much each part contributes.
+
+\textbf{In-hand pose estimation.} Single-arm manipulation estimates the pose of a grasped object from joint
+measurements and vision~\cite{pfanne2018fusing}, from tactile contact~\cite{bimbo2016inhand}, or from depth images
+under occlusion~\cite{wen2020robust}. These methods track the object for the hand that holds it. We apply the same
+idea across two arms: the receiver plans its grasp from the giver's in-hand estimate. A short calibration against the
+giver's kinematics is enough in our setting, because the giver's pose is known exactly.
+
+\textbf{Residual learning.} Residual reinforcement learning corrects a hand-designed controller with a learned
+term~\cite{johannink2019residual,silver2018residual}. Residual physics corrects an analytic
+model~\cite{zeng2020tossingbot}, and ManipTrans transfers human bimanual skills by residual
+learning~\cite{li2025maniptrans}. Most evaluations compare the residual with its nominal controller. We also compare
+it with strong training-free controllers and with tuned constant offsets. This separates a state-dependent correction
+from a learned bias.
+
+\textbf{Robustness and memory.} Randomized perception and dynamics make simulated policies
+robust~\cite{tobin2017domain,peng2018dynamics}, and stacked frames let a policy infer hidden
+state~\cite{mnih2015dqn}. We test whether stacked frames let a residual infer a hidden in-grasp offset or slip.
+
+\section{Method}
+
+\subsection{Problem: The Hidden In-Hand Pose}
+
+The receiver must close its fingers on a grasp point $g(p)$ of the bar, where $p$ is the bar position. The giver's
+kinematics give its tool pose $(p_g, R_g)$ exactly. The bar position follows from the grasp,
+\begin{equation}
+p = p_g + R_g\,(c_0 + \delta),
+\label{eq:grasp}
+\end{equation}
+where $c_0$ is the nominal grasp vector and $\delta$ is the in-hand offset. The offset is hidden. It is set when the
+giver closes and changes when the bar slips. The only direct evidence is a noisy, possibly biased bar measurement
+$y_t$. Any error in the estimate $\hat\delta$ moves the receiver's target by the same amount:
+$g(\hat p) - g(p) = R_g(\hat\delta - \delta)$ for a rigid bar. A timing problem sits on top, because the giver must
+not open before the receiver holds. Our method estimates $\delta$ explicitly, turns the release into a contact test,
+and adds learning last.
+
+\subsection{Handover Task}
+
+Two Franka Panda arms face each other (\cref{fig:pipeline}). The giver holds an $18\times3.5\times3.5$\,cm,
+0.15\,kg bar by one end, and the receiver must grasp the other end. Physics runs at 120\,Hz in PhysX (Isaac Sim 6.2,
+Isaac Lab 3.0~\cite{mittal2025isaaclab}). Control runs at 20\,Hz through differential inverse kinematics with fixed
+hand orientations. A scripted nominal schedule reaches pre-grasp at 1.0\,s, closes the receiver at 2.0--2.8\,s and requests the
+giver's release at 2.8\,s. An episode succeeds if, within 8\,s, the receiver alone holds the bar for 2\,s. A collision of the receiver
+fingers with the bar end, a drop, a release timeout or the time limit ends it as a failure (\cref{app:impl}).
+
+\subsection{Geometric Coordination}
+
+The module needs no training. It has four steps, numbered as in \cref{fig:pipeline}.
+
+\textbf{(1) In-hand estimate.} The bar position $\hat p$ follows from \cref{eq:grasp} with an estimate $\hat\delta$.
+The \emph{fixed} estimate assumes $\hat\delta=0$, so an unknown offset becomes an undetected error. The
+\emph{calibrated} estimate compares the bar measurement $y_t$ with this prediction during the first 0.5\,s
+(10 frames), while the receiver is still far away:
+\begin{equation}
+\hat\delta = \tfrac{1}{10}\textstyle\sum_{t=1}^{10} R_g^{\top}\big(y_t - p_g - R_g c_0\big),\qquad
+\hat p = p_g + R_g (c_0 + \hat\delta).
+\label{eq:calib}
+\end{equation}
+This removes the offset and averages out sensor noise. The \emph{tracking} estimate keeps updating $\hat\delta$ with
+an exponential moving average ($\beta=0.05$) while the giver holds the bar, so it follows a slip.
+
+\textbf{(2) Alignment.} Before the receiver holds the bar, its target is
+\begin{equation}
+p_{\text{cmd}} = p_{\text{nom}}(t) + \operatorname{clip}\!\big(k\,(g(\hat p) - p_{\text{nom}}(t)),\,\pm b\big) + r_t,
+\label{eq:align}
+\end{equation}
+where $p_{\text{nom}}$ is the nominal trajectory, $g(\hat p)$ the grasp point on the estimated bar, $b$ a per-axis
+bound (15 or 25\,mm) and $r_t$ the optional residual.
+
+\textbf{(3) Shared holding.} Once the receiver is stable, its target is anchored at the actual grasp position. The two
+arms then do not pull against each other. The residual may move the target by at most 1\,cm per axis.
+
+\textbf{(4) Release gate.} The giver opens only when the release is requested \emph{and} the receiver is stable. The
+receiver is stable when both of its fingers press above 0.2\,N for 0.15\,s. During that time, the bar must also move
+slower than 0.03\,m/s and 0.5\,rad/s relative to the receiver. If stability does not come within 1\,s, the episode
+ends as a release timeout. The gate turns a timing problem into a contact test.
+
+\subsection{Residual Policy}
+
+\textbf{Action and observation.} The residual $r_t = 0.02\tanh(a_t)$\,m per axis enters \cref{eq:align};
+orientation stays fixed. The policy observes 46 quantities. They include the grasp-point error from $\hat p$, the
+bar's velocity relative to the receiver, finger widths, contact forces and receiver joint states. They also include
+the nominal tracking error, time, the previous residual and a contact phase. The policy never sees the true offset or
+slip.
+
+\textbf{Reward.} The reward is
+\begin{equation}
+r = r_{\text{approach}} + 2\,\mathbf{1}_{\text{hold}}\,\Delta t + R_{\text{term}}
+  - 0.5\,\Delta t\,\big(\lVert r_t/b_r\rVert^2 + \lVert \Delta r_t/b_r\rVert^2\big).
+\end{equation}
+It combines a shaped approach term, a holding bonus and terminal rewards. Success earns $+10$, a drop or collision
+$-5$, and a release timeout $-2$. The last term penalizes residual size and change ($b_r=2$\,cm).
+
+\textbf{Training and profiles.} We train with PPO in RSL-RL~\cite{schwarke2025rslrl} for 10M transitions per run.
+Depending on the regime, we train up to four profiles. \emph{Feed-forward} sees the current frame, and
+\emph{history} stacks four or five frames. \emph{Repeated frame} copies the current frame as often, an input-size
+control. \emph{Residual-only} puts history on the nominal controller. Each profile has three to five training seeds.
+The checkpoint is selected
+on validation cases; the untrained step-0 checkpoint is never eligible (\cref{app:impl}).
+
+\subsection{Uncertainty Regimes and Evaluation}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/slip_mechanism.pdf}
+\caption{Physical slip in the development probe: in-grasp displacement after slip onset, along the bar (left) and
+vertically (right). The $+5$\,mm slide tracks its target inside the 1.5\,mm validity band (gray). The $+15$\,mm slide
+sags by 2\,mm, and the $-7$\,mm slide toward the palm sags by more than 10\,mm. Dotted line: receiver grasp at
+2.0\,s.}
+\label{fig:slip}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/outcomes.pdf}
+\caption{How episodes end. (a)~E1 ablation of the module at a 15\,mm bound: the gate removes drops, alignment removes
+most collisions. (b)~E4 slip mixture: a better in-hand estimate removes collisions; no geometry-based controller
+drops the bar. ``Other'' is timeouts and, in E4, slips that miss their target (invalid for every method).}
+\label{fig:outcomes}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/regime_panels.pdf}
+\caption{A better in-hand estimate keeps success high as each uncertainty grows. Gray: the controller without the
+estimate step; blue: our estimate; green: an intermediate estimate. (a)~E1, release gate only versus gate plus
+alignment. (b)~E2, geometry from the raw measurement, a filtered measurement or the giver's kinematics. (c)~E3
+matched ablation, fixed grasp transform versus 0.5\,s calibration (25\,mm bound). (d)~E4, success without slip and
+on the two slip mixtures. 200 held-out cases per point.}
+\label{fig:regimes}
+\end{figure*}
+
+\textbf{Four regimes.} \Cref{tab:regimes} lists the regimes. Each makes the object pose harder to know. E1 perturbs
+where the bar starts and when the release is requested. E2 corrupts the bar measurement. E3 shifts the bar inside
+the giver's grasp before the episode. E4 slides the bar in the giver's fingers after calibration.
+
+\textbf{Physically produced uncertainty.} We never teleport the bar. In E3, the bar is pinned at a shifted pose while
+the giver closes. The pin is then removed, and only finger contact holds the bar. A probe found the stable region:
+$x\in[-7,15]$\,mm along the bar and $z\in[-15,15]$\,mm vertically. In E4, a PID-regulated force along the bar, capped
+at 90\,N, slides the bar along a minimum-jerk profile over 0.25\,s. The giver keeps its squeeze, and every slip ends
+before the receiver grasps at 2.0\,s. Slides of 0 to $+8$\,mm proved physically reliable (\cref{fig:slip}). A slip
+that misses its target by more than 1.5\,mm counts as a failure for every method (\cref{app:regimes}).
+
+\begin{table}[t]
+\centering
+\caption{Uncertainty regimes. Held-out cases are disjoint from training and validation; every method runs on the same
+cases. Seeds are training seeds per learned profile (three for the E2 repeated-frame control).}
+\label{tab:regimes}
+\setlength{\tabcolsep}{2.9pt}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Regime & What is uncertain (test range) & Cases & Seeds \\
+\midrule
+E1 & bar start pose ($\pm3$\,cm), release time ($\pm0.45$\,s) & 2,400 & 3 \\
+E2 & bar sensing (bias 10\,mm, noise 4\,mm, delay 4 steps) & 2,600 & 5 \\
+E3 & in-grasp offset ($x\in[-7,15]$, $z\in[-15,15]$\,mm) & 2,400 & 5 \\
+E4 & in-grasp slip after calibration (0 to $+8$\,mm) & 1,400 & 5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Preregistered held-out tests.} For each regime, the suites, seeds, baselines, selection rules and analysis
+script were frozen in a tagged commit before the final evaluation. Each condition has 200 fresh base cases, and every
+method runs on the same cases. We estimate differences with a paired bootstrap~\cite{efron1993bootstrap} over seeds and cases (10,000 draws).
+Primary contrasts are fixed in advance. From E2 on, each regime has two, with Bonferroni 97.5\% intervals; other
+intervals are 95\%.
+
+\textbf{Controls for learning.} Every learned residual faces a constant offset tuned on development cases with the
+same bound, an input-size control and its own untrained checkpoint. An initial study motivated these controls: there,
+selection chose the untrained policy in 8 of 9 runs. Actors now start with a zero mean, so an untrained policy
+reproduces its parent exactly (72 of 72 checked E3 cases).
+
+\textbf{Simulator checks.} Perturbing the true offset at every step left every traced controller quantity
+bit-identical, so no controller reads hidden state. Negative controls (no receiver, a giver that never opens, a table
+that supports the bar) never succeed. Repeat runs reproduced all 2,160, 4,800 and 12,600 terminal outcomes in E3, the
+E3 ablation and E4 (\cref{app:protocol}).
+
+\section{Results}
+
+Results follow the four findings R1--R4 of \cref{fig:pipeline}. Each draws on all regimes where it applies.
+\Cref{tab:primaries} lists every preregistered primary contrast and the finding it supports.
+
+\begin{table}[t]
+\centering
+\caption{All preregistered primary contrasts (paired differences in held-out success). Intervals are Bonferroni
+97.5\% from E2 on and 95\% in E1.}
+\label{tab:primaries}
+\setlength{\tabcolsep}{3.5pt}
+\input{tables/primaries.tex}
+\end{table}
+
+\subsection{Contact-Gated Release Removes Drops}
+
+\textbf{Two mechanisms for two failures.} \Cref{fig:outcomes}a separates the failure types in E1. Without the module,
+10.0\% of episodes end in a drop and 19.6\% in a collision. The release gate alone cuts drops to 0.8\%. Alignment
+alone cuts collisions to 3.0\%. Together they reach 96.6\% success with no drops. In the factorial analysis,
+alignment adds +24.0\pp{} \ci{+22.5}{+25.6} and the gate +7.3\pp{} \ci{+6.5}{+8.2}. The shared-holding anchor adds
+nothing measurable ($-0.1$\pp).
+
+\textbf{Drops stay rare as uncertainty grows.} In E3, the geometry-based controllers, with and without a residual,
+have 37 drops in 103,200 episodes and no premature release. Without the gate, nominal control drops the bar in up to
+6.5\% of the episodes of an E3 condition, and the residual-only policy in up to 12.1\%. In E4, no geometry-based
+controller drops the bar (\cref{fig:outcomes}b).
+
+\textbf{The gate fails safe.} When the estimate is badly wrong, the receiver never reaches a stable grasp, so the
+giver keeps the bar. In E2, geometry driven by the raw measurement fails all 200 mixed-condition episodes by release
+timeout, with no drop. On the same cases, the nominal script drops the bar in 1.0\% and collides in 26.0\%. The
+residual-only policy drops it in 2.8\%.
+
+\subsection{The In-Hand Estimate Decides Spatial Success}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/e3_heatmap.pdf}
+\caption{E3 held-out success (\%) of every controller with an unknown in-grasp offset. Calibration fixes the fixed
+model's failures; residuals on the calibrated parent stay close to it, except the history policy outside the training
+support ($x=-7$\,mm). Learned rows average five seeds.}
+\label{fig:e3}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/residual_constant.pdf}
+\caption{Learned residual versus tuned constant offset on the same parent. (a)~Only on the weak nominal controller
+does the residual clearly beat the constant. (b,c)~E1 success versus start-pose error (position-only conditions): the
+residual's gain grows with the error on the nominal parent and vanishes on the geometric parent. Learned values
+average the selected checkpoints of all seeds.}
+\label{fig:residual}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/memory_wide.pdf}
+\caption{Memory brings no gain and costs stability. (a)~Preregistered history contrasts with Bonferroni 97.5\%
+intervals; the bottom row (orange) is the loss outside the training support, $-31.3$\pp{} \ci{-43.8}{-18.7}. (b)~E4
+history policy per seed: selected versus final checkpoint. (c)~E4 validation success of every candidate checkpoint:
+seed mean (line) and range (band).}
+\label{fig:memory}
+\end{figure*}
+
+\textbf{Collisions come from a wrong estimate.} With drops gone, collisions are the main failure. A collision means
+the receiver aimed at the wrong point. In E3, most failed receivers of the fixed model are misaligned by more than
+10\,mm at grasp time. In E4, collisions fall from 40.5\% with the fixed model to 4.5\% with calibration and 1.5\% with
+tracking (\cref{fig:outcomes}b). Each estimate step below removes part of this error, and the gain grows with the
+size of the uncertainty (\cref{fig:regimes}).
+
+\textbf{Aligning to the estimate.} In E1, alignment raises success from 72.6\% to 96.6\%. It holds 100\% up to 2\,cm
+of start-pose error, where the gate-only controller falls to 71.5\%. Timing errors alone never caused a failure.
+
+\textbf{Estimating from the giver.} In E2, geometry that trusts the raw bar measurement fails under noise. It reaches
+0.5\% at 2\,mm noise and 0.0\% on the mixed condition. A filter handles noise but not a 10\,mm bias (67.5\%).
+Predicting the bar from the giver's kinematics bypasses the corruption and reaches 100\% in all 13 conditions. Sensor delay has no effect in this nearly stationary task.
+
+\textbf{Calibrating the grasp.} In E3, an unknown offset breaks the fixed grasp model. In a matched ablation, the
+fixed model reaches 0.0\% at 15\,mm and 70.5\% on the mixed condition. The 0.5\,s calibration of \cref{eq:calib}
+raises these to 93.0\% and 100.0\%. The two primary contrasts are +93.0\pp{} \ci{+88.5}{+96.5} and +29.5\pp{}
+\ci{+22.5}{+36.5}. Calibration holds at every offset, while the fixed model collapses beyond 5\,mm. The full E3 suite
+agrees: calibration lifts the fixed model from 5.5\% to 94.5\% at 15\,mm (\cref{fig:e3}; video frames in \cref{fig:scene}).
+
+\textbf{What drives the calibration gain.} The matched ablation varies three settings: the giver reference, the
+alignment bound and a measurement filter. The giver reference carries the gain (+24.8\pp{} on the mixed condition,
+averaged over the other settings). The wider bound adds 3.2\pp, and the filter adds nothing (\cref{app:results}).
+Calibration helps at both bounds: with the tighter 15\,mm bound, it still lifts the 15\,mm condition from 7.5\% to
+74.0\%.
+
+\textbf{Tracking a slip.} In E4, a slip makes the one-shot estimate stale. The calibrated controller falls from 100\%
+without slip to 80.5\% on the harder slip mixture. Tracking recovers +7.0\pp{} \ci{+3.0}{+11.5}. Most remaining
+failures are slips that miss their target (5--7\%), which count against every method.
+
+\subsection{On a Good Estimate, the Residual Acts as a Constant}
+
+\Cref{fig:residual} compares each learned residual with a constant offset tuned for the same parent controller.
+
+\textbf{A weak controller gains from learning.} On the nominal controller in E1, the residual raises success from
+65.2\% to 82.6\% (+17.4\pp{} \ci{+15.9}{+19.0}). It beats the tuned constant by +13.3\pp{} \ci{+12.0}{+14.7}, and its
+correction follows the object offset (correlation 0.58--0.66). It relies on the bar state, not the contact phase:
+removing the phase input changes nothing ($-0.2$\pp{} \ci{-0.6}{+0.2}). The gain grows with the error
+(\cref{fig:residual}b). At 3\,cm of start-pose error, the residual reaches 69.2\%, against 31.0\% for the best
+constant.
+
+\textbf{The gain needs accurate sensing.} Under the corrupted sensing of E2, the residual-only policy reaches 68.7\%,
+against 70.5\% for nominal control. In E3, it stays near nominal control as well (\cref{fig:e3}).
+
+\textbf{A strong estimate leaves only a bias.} On the geometric controller, no residual clearly beats a tuned constant
+(\cref{fig:residual}c). In E1, the residual reaches 96.1\% and outputs a nearly fixed $-1$ to $-2.5$\,mm shift; a
+tuned 10\,mm constant reaches 99.2\%. In E2, residual corrections barely respond to the sensor bias (slope at most
+0.008). In E3, the calibrated parent reaches 98.5\%, the best constant is zero, and the residual adds 0.9\pp. In E4,
+the feed-forward residual recovers slip losses: +3.9\pp{} \ci{+0.9}{+7.3} and +10.2\pp{} \ci{+5.9}{+15.0} on the two
+slip mixtures. A $+4$\,mm constant along the slip direction does as well (94.5\% and 92.5\%), because slips go toward the
+receiver.
+
+\subsection{Observation History Brings No Measurable Gain}
+
+\textbf{No measurable gain.} A history of frames could let a policy infer a hidden offset or slip from how the
+estimate moves. Four preregistered contrasts test this (\cref{fig:memory}a). In E3, history minus feed-forward is
++0.6\pp{} \ci{+0.0}{+2.1}, and history minus the best constant is +1.5\pp{} \ci{+0.0}{+3.5}. In E4, history minus
+feed-forward is $-1.0$\pp{} \ci{-3.4}{+1.3}, and history minus tracking is +0.9\pp{} \ci{-2.6}{+4.6}.
+
+\textbf{Memory goes unused.} On a 60-case E4 subset, we reversed each history policy's frames, repeated its current
+frame, or replaced its residual with a fitted constant. All five policies succeed on 52/60 cases in every variant,
+with the same outcome on every case. In E2, permuting the history changed none of 325 outcomes. In E3, a fitted
+constant matched or beat each history policy.
+
+\textbf{Memory has costs.} Outside the training support (E3, $x=-7$\,mm), the history policy falls to 65.2\%, against
+96.5\% for its parent ($-31.3$\pp{} \ci{-43.8}{-18.7}). Its training is also unstable. Final checkpoints degrade in
+three of five E4 seeds, one to 10.5\% (\cref{fig:memory}b); final minus selected is $-29.2$\pp{} \ci{-57.9}{-3.9}.
+Validation success shows the same late collapse, while the other profiles stay stable (\cref{fig:memory}c).
+
+\section{Discussion}
+
+\textbf{Estimate first, then learn.} The largest gains in every regime came from a better estimate of the object in
+the giver's hand. Alignment, giver kinematics, calibration and tracking each fixed one regime, from E1 to E4. Each step is cheap,
+needs no training and costs no task time.
+
+\textbf{Why a constant is enough.} After calibration, two errors remain. The estimate inherits the sensor's bias, and a
+slip moves the bar toward the receiver. Both are close to a fixed shift in a known direction. A tuned constant
+captures such a shift directly, and a memoryless policy learns it. The mechanism tests show that the policies learned
+exactly this bias. A history input has nothing extra to infer, so it only adds training variance and fragility.
+
+\textbf{Practical guidance.} The geometric module needs the giver's joint states, a nominal grasp vector and a short
+object measurement. It needs no receiver model, no training and no tuning per condition beyond the alignment bound. A
+residual run costs about 21 A100-minutes, plus seeds and validation. Three practices follow. First, estimate the
+object pose in the giver's frame and refresh it while the giver holds the object. Second, gate the giver's release on
+a stable receiver grasp. Third, compare any learned residual with a tuned constant offset and input controls.
+
+\textbf{Outlook.} Learned dexterous handover reads the object pose from the simulator~\cite{frau2025handover}; on
+hardware, that pose is hidden.
+Our results suggest a division of labor. An explicit in-hand estimate handles what kinematics and measurement can
+recover. A learned layer handles what the estimate cannot represent, such as rotational slip, deformation or
+regrasps. Residual learning fits that layer~\cite{johannink2019residual,silver2018residual}.
+
+\textbf{Scope and next steps.} Our study uses one rigid bar in simulation, with fixed physical parameters,
+synthetic sensing and slips of up to 8\,mm along the bar. Calibration inherits any bias of the object sensor,
+and it needs the grasp to hold still for 0.5\,s; tracking relaxes the second requirement. Next steps are rotational
+slip, varied objects and friction, vision-based sensing and transfer to hardware.
+
+\section{Conclusion}
+
+Robust bimanual handover depends on knowing where the object is in the giver's hand. A training-free module that
+estimates this pose, aligns to it and gates the release removes nearly all drops and most collisions in four
+uncertainty regimes. Calibration adds 29.5\pp{} with unknown offsets. Learned residuals help a weak controller, act
+as constant offsets on a good estimate, and gain nothing from memory. Estimate the grasp first, then learn what
+remains.
+
+\section*{Disclosure}
+This was an individual course project. Implementation, experiments, analysis and drafting used an AI coding
+assistant (Anthropic Claude via Claude Code) under the author's direction. All numbers come from recorded simulator
+runs; every table and figure is regenerated from the released raw records by scripts in the repository~\cite{repo2026}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\appendices
+\crefalias{section}{appendix}
+\renewcommand{\dbltopfraction}{0.9}\setcounter{dbltopnumber}{4}\raggedbottom
+
+\section{Implementation Details}
+\label{app:impl}
+
+\textbf{Task.} Two Franka Panda arms with parallel-jaw grippers face each other across a table. The giver holds an
+$18\times3.5\times3.5$\,cm, 0.15\,kg rigid bar by one end. Physics runs at 120\,Hz and control at 20\,Hz. Both arms
+track Cartesian targets through differential inverse kinematics with fixed commanded hand orientations. The nominal
+schedule reaches pre-grasp at 1.0\,s and closes the receiver from 2.0 to 2.8\,s. It requests the giver's release at
+2.8\,s, shifted by the E1 timing perturbation.
+
+\textbf{Success and failure.} An episode succeeds if, within 8\,s, the receiver alone holds the bar for 2\,s. Alone
+means that the giver is open and out of contact and the table does not support the bar. The bar must also stay above
+the drop height and move slowly relative to the receiver. A prohibited collision ends the episode as a failure, as do
+a drop, a release timeout and the 8\,s limit. A prohibited collision is a contact of the receiver fingers with the bar
+end or other bodies. Resets that fail validation count as failures.
+
+\textbf{Geometric module.} The receiver is \emph{stable} when both finger forces exceed 0.2\,N for 0.15\,s. During
+that time, the relative linear speed must stay below 0.03\,m/s and the angular speed below 0.5\,rad/s. Once the
+receiver is stable, its target is anchored at the actual grasp position, and the residual may move it by at most
+1\,cm per axis. A release timeout occurs if stability does not arrive within 1\,s of the release request. The tracking
+estimate updates $\hat\delta$ with weight $\beta=0.05$ per fresh frame while both giver fingers hold the bar.
+
+\textbf{Observation.} The 46-D observation contains the grasp-point error, the orientation error, and the bar's linear
+and angular velocity relative to the receiver. It also contains the giver--receiver offset, both finger widths, four
+finger contact forces, and the receiver's joint positions and velocities. The last entries are the nominal tracking
+error, normalized time, the previous residual and a four-way contact phase. The bar position enters only through the
+controller's estimate.
+
+\textbf{Reward.} The reward is
+\begin{equation*}
+r = r_{\text{approach}} + 2\,\mathbf{1}_{\text{hold}}\,\Delta t + R_{\text{term}}
+  - 0.5\,\Delta t\,\big(\lVert r_t/b_r\rVert^2 + \lVert \Delta r_t/b_r\rVert^2\big),
+\end{equation*}
+with $r_{\text{approach}} = (1-\tanh(d/0.02))\,\Delta t$ before release and $b_r = 2$\,cm. Terminal rewards are $+10$
+for success, $-5$ for a drop or collision and $-2$ for a release timeout.
+
+\textbf{Profiles per regime.} E1 trains only single-frame residuals, on the nominal and on the geometric controller,
+plus a variant without the contact-phase input; each has three seeds. E2 and E3 train feed-forward (clean and robust
+training), history, repeated-frame and residual-only profiles. History stacks five frames in E2 and four in E3. E4
+trains feed-forward, history and repeated-frame profiles with four frames. All profiles in E2--E4 have five seeds,
+except the E2 repeated-frame control, which has three.
+
+\textbf{Training and selection.} \Cref{tab:ppo} lists the PPO settings. A curriculum widens the perturbations during
+training. A checkpoint is selected on separate validation cases by success, then unsafe events, then residual
+magnitude. The untrained step-0 checkpoint is never eligible.
+
+\begin{table}[t]
+\centering
+\caption{PPO settings (RSL-RL), shared by all profiles.}
+\label{tab:ppo}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Setting & Value \\
+\midrule
+Actor and critic & MLP, two 128-unit ELU layers \\
+Observation normalization & yes \\
+Initial action std & 0.5 \\
+Rollout & 32 steps per environment \\
+Updates & 5 epochs $\times$ 4 minibatches \\
+Learning rate & $3\times10^{-4}$, adaptive (target KL 0.01) \\
+$\gamma$, $\lambda$, clip, entropy & 0.99, 0.95, 0.2, 0.002 \\
+Transitions per run & 10,027,008 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Uncertainty Regimes}
+\label{app:regimes}
+
+\textbf{E1, pose and timing.} The bar's start position is perturbed per axis, and the release request moves earlier or
+later. Training covers $\pm2$\,cm and $\pm0.30$\,s; extrapolation conditions reach $\pm3$\,cm and $\pm0.45$\,s. The 12
+conditions are clean, position-only (1, 2, 3\,cm), timing-only ($\pm0.15$\,s) and joint perturbations.
+
+\textbf{E2, sensing.} The bar translation measurement has a per-episode bias (2, 5, 10\,mm), per-step noise (1, 2,
+4\,mm) and a delay (1, 2, 4 control steps), alone and mixed. Orientation, proprioception and contacts stay exact.
+
+\textbf{E3, unknown in-grasp offset.} During reset, the bar is pinned at a shifted pose while the giver closes at its
+unshifted hold pose. The pin is then removed, and only finger contact holds the bar. A probe found the physically
+stable region: $x\in[-7,+15]$\,mm along the bar and $z\in[-15,+15]$\,mm vertically; the fingers re-center $y$.
+Training covers $x\in[-5,+15]$ and $z\in[-10,+10]$\,mm. Test conditions include offsets of 2--15\,mm, sensing
+corruption, an in-distribution mixture (\cond{mixed\_id}), a harder mixture (\cond{mixed\_ood}) and the boundaries
+$x=-7$\,mm and $z=15$\,mm.
+
+\textbf{E4, in-grasp slip.} After the calibration window, an external force along the bar axis slides the bar in the
+giver's fingers. A PID loop regulates the force (capped at 90\,N) so that the in-grasp displacement follows a
+minimum-jerk profile over 0.25\,s. The displacement then holds for 0.1\,s, and the force vanishes. The giver keeps its
+normal squeeze, so friction alone holds the bar. Onsets are uniform in $[0.7, 1.4]$\,s, so every slip ends before the
+receiver grasps at 2.0\,s.
+
+\textbf{Slip feasibility.} A probe (\cref{fig:slip}) showed that slides toward the receiver of up to 8\,mm are
+physically reliable. Slides toward the palm make the bar sag and were never valid beyond $-2.5$\,mm (0 of 476
+development episodes). Slides of 8--10\,mm were valid in 93.7\% of episodes. The conditions therefore use slides of 0
+to $+8$\,mm. A slip that misses its target by more than 1.5\,mm is \emph{invalid} and counts as a failure for every
+method. The training mixture adds a slip to half of the episodes, on top of the E3 offsets and sensor corruption.
+
+\section{Evaluation Protocol}
+\label{app:protocol}
+
+\textbf{Preregistration.} For each regime, the suites, seeds, baselines, selection rules and analysis script were
+frozen in a tagged commit before the final evaluation. Final suites use fresh base cases (200 per condition). They are
+disjoint from training, development and validation, and every method runs on the same cases.
+
+\textbf{Statistics.} Differences come from a paired bootstrap over training seeds and base cases (10,000 draws). E1
+fixed five comparisons in advance: the residual against nominal control and against its tuned constant, the combined
+policy against geometry and against its tuned constant, and the contact-phase ablation. From E2 on, each regime has
+two primary contrasts with Bonferroni 97.5\% intervals; superiority requires the lower bound to exceed zero.
+\Cref{tab:primaries} lists all primary contrasts. Other intervals are 95\%.
+
+\textbf{Baselines.} Constant-offset baselines are tuned on development cases with the same bound and composition as
+the residual. In E4, tracking geometry and a $+4$\,mm constant tied on development success and unsafe events. The
+preregistered tie-break, smallest total correction, made tracking the comparator for B2.
+
+\textbf{Lessons from an initial study.} An initial study of the same task found geometry decisive. Its checkpoint
+selection, however, chose the untrained step-0 policy in 8 of 9 runs. All later regimes therefore exclude step 0 from
+selection, initialize the actor with zero mean, and report the untrained policy as a separate control. In E3, the
+untrained checkpoint of every profile reproduced its parent controller on all 72 checked cases.
+
+\textbf{Simulator checks.} Perturbing the privileged tensors (true and achieved offset) at every step left every
+traced controller quantity bit-identical, so no controller reads hidden state. Negative controls produced no success:
+no receiver, a giver that never releases, and a table that supports the bar. A no-slip case with the slip mechanism
+enabled was bitwise identical to the mechanism disabled. Repeat evaluations in a second process matched all terminal
+outcomes in E3 (2,160/2,160), in the E3 ablation (4,800/4,800) and in E4 (12,600/12,600).
+
+\textbf{Compute.} One E4 training run of 10M transitions takes about 21 minutes on one A100 GPU. E4 and the E3
+ablation together used 9.49 GPU-hours, including failed jobs and verification.
+
+\section{Per-Condition Results}
+\label{app:results}
+
+\Cref{tab:app-e1,tab:app-e2,tab:app-e3,tab:app-studya,tab:app-e4,tab:app-e4fail} list held-out results for every
+condition, in regime order. Learned rows average the selected checkpoints of all seeds unless marked final.
+\Cref{app:analyses} discusses them by finding.
+
+\begin{table*}[t]
+\centering
+\caption{E1 held-out success (\%) by perturbation type (geometry at a 15\,mm bound; joint columns average early and
+late release).}
+\label{tab:app-e1}
+\input{tables/e1.tex}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{E2 held-out success (\%) under corrupted sensing. ``phys.'' applies the E1 physical perturbations without
+sensing corruption.}
+\label{tab:app-e2}
+\input{tables/e2.tex}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{E3 held-out success (\%) with an unknown in-grasp offset. Learned rows use the calibrated parent, except
+residual-only. The best constant on development cases was zero, so it equals the calibrated row.}
+\label{tab:app-e3}
+\setlength{\tabcolsep}{4.5pt}
+\input{tables/e3.tex}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{E3 matched ablation ($2\times2\times2$, 2,400 cases per configuration): main effects on success (pp) with
+95\% intervals.}
+\label{tab:app-studya}
+\input{tables/study_a.tex}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{E4 held-out success (\%) with a physical in-grasp slip. Learned rows pool five seeds (1,000 episodes per
+cell). Invalid slips count as failures for every method.}
+\label{tab:app-e4}
+\input{tables/e4.tex}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{E4 terminal outcomes on the in-distribution slip mixture (\% of episodes). ``Misaligned'' counts episodes
+with the receiver more than 10\,mm off at grasp time.}
+\label{tab:app-e4fail}
+\input{tables/e4_fail.tex}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/scene_frames.pdf}
+\caption{One held-out E3 case at 15\,mm, run by the matched fixed and calibrated controllers of the ablation (frames
+from the released videos~\cite{repo2026}). Both rows face the same physical offset. Top: the fixed grasp model aims at
+the nominal grasp point, and the receiver finger hits the bar end. Bottom: calibration aligns the receiver to the
+estimated grasp point. The gate commands the release at 3.0\,s, and the handover succeeds.}
+\label{fig:scene}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/learning_curves.pdf}
+\caption{Learning curves. (a)~E1 training-episode success, mean of three seeds (10-iteration moving average); the
+dips follow curriculum steps. (b,c)~Validation success of every candidate checkpoint in E3 and E4: seed mean (line)
+and range (band).}
+\label{fig:curves}
+\end{figure*}
+
+\section{Supporting Analyses by Finding}
+\label{app:analyses}
+
+\subsection{R1: Release Gate}
+
+\textbf{Timing.} Timing alone never breaks the nominal controller (\cref{tab:app-e1}). Its failures come from position
+errors, and joint errors compound them. Median completion times of successful E3 episodes are 4.85--4.90\,s for every
+method on the four main conditions, so the gate adds no visible delay.
+
+\textbf{Shared holding.} Conflicting motion during shared holding is rare: 17 of 129,600 E3 episodes. None of them
+involves a selected combined policy or a geometry baseline.
+
+\subsection{R2: In-Hand Estimate}
+
+\textbf{Matched calibration ablation.} \Cref{tab:app-studya} gives the main effects of the three settings that changed
+between the fixed and calibrated baselines. The giver reference carries the gain. The measurement filter has no
+effect, because with the giver reference active the filtered measurement reaches the controller only twice: while
+the receiver waits at its start pose and after the giver releases. Across 9,600 paired episodes, all outcomes are
+identical between $\alpha=1.0$ and $0.2$.
+
+\textbf{How the fixed model fails.} On \cond{mixed\_id}, the failures of the fixed transform are receiver contacts
+with the bar end. Most failed receivers are misaligned by more than 10\,mm at grasp time. \Cref{fig:scene} shows
+one held-out case at 15\,mm. With the fixed model, the receiver finger hits the bar end at 2.25\,s. With
+calibration, the receiver closes around the bar, the gate opens the giver at 3.0\,s, and the handover succeeds.
+
+\textbf{Filtering without the giver reference.} EMA geometry filters the raw measurement and uses no giver reference.
+It is also insensitive to the offset in E3 (99.0\% on \cond{mixed\_id}). It sees the sensor bias directly, however,
+and trails calibration on \cond{mixed\_ood} (+4.0\pp{} \ci{0.0}{+8.5}).
+
+\textbf{Slip outcomes.} \Cref{tab:app-e4fail} gives terminal outcomes on the in-distribution slip mixture. For the
+strong controllers, almost every remaining failure is an invalid slip (5.4--6.8\%), which caps success near 94\%.
+
+\subsection{R3: Learned Residual}
+
+\textbf{What the residual outputs.} In E1, the residual on the nominal controller follows the object offset (slope
+0.10--0.12, correlation 0.58--0.66). On the geometric controller, the trained residuals output an almost
+state-independent $-1$ to $-2.5$\,mm shift along the approach axis, with an across-case spread of at most 0.6\,mm.
+This shift points away from the useful constant. Removing the contact-phase input changes nothing ($-0.2$\pp{}
+\ci{-0.6}{+0.2}). In E2, the mean $x$ correction has an intercept of $-2.6$ to $-0.4$\,mm and a slope of at most 0.008
+on the injected bias.
+
+\subsection{R4: Memory}
+
+\textbf{Learning curves.} \Cref{fig:curves} shows training and validation success. Feed-forward and repeated-frame
+policies converge and stay stable. The E4 history policy loses validation success late in training, which matches
+the per-seed collapse in \cref{fig:memory}b. History policies degraded late in training in E2 and E3 as well.
+
+\textbf{Mechanism tests in E3.} On a 60-case subset, reversing or removing the history changed few outcomes. A
+constant fitted on each policy's own development records matched or exceeded each history policy.
+
+\textbf{Slip training keeps E3 performance.} On the 2,400-case E3 suite without slip, the slip-trained policies stay
+within 1.5\pp{} of the E3 policies in most cells. They are stronger at the palm-side boundary, where the E3 history
+policy was weakest: 81.9\% versus 65.2\% for history, and 95.3\% versus 88.2\% for feed-forward.
+
+\subsection{Robustness Checks}
+
+\textbf{Subsets.} Restricting the E3 boundary contrast to the 189 cases with valid resets for every method gives
+$-30.8$\pp{} \ci{-43.6}{-18.2}. Excluding the 23 E4 base cases where any primary arm had an invalid slip gives
++0.5\pp{} for B1 and +1.4\pp{} for B2.
+
+\textbf{Batch layout.} PhysX trajectories depend on the batch layout of the shared scene, so the invalid-slip rate
+varies slightly between methods. Replaying 60 cases at a different batch size changed slip validity in 9 of 120
+episodes and nothing else.
+
+\end{document}

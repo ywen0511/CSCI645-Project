@@ -1,0 +1,306 @@
+% Figure 1: full pipeline overview (bimanual handover: hidden in-hand pose, geometric coordination, residual RL).
+% Build: xelatex pipeline.tex   (run inside figures/fig1/)
+% Ordinary text: Patrick Hand (Patrick Wagesreiter, SIL Open Font License 1.1; fonts/OFL.txt),
+%   source https://github.com/google/fonts/tree/main/ofl/patrickhand
+% Mathematics: standard TeX math fonts; fontspec is loaded with no-math.
+% The simulator frame is ../frame_a.png (cropped from the released v5.0.0 video of a held-out E3 case).
+% All icons are drawn below as TikZ vector paths (no external icon assets).
+\RequirePackage{fix-cm}
+\documentclass[border=1pt]{standalone}
+\usepackage{amsmath,amssymb}
+\usepackage[no-math]{fontspec}
+\newfontfamily\hand{PatrickHand-Regular.ttf}[Path=./fonts/]
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,shapes.geometric,positioning,patterns}
+
+% ---------------- colours ----------------
+\definecolor{ink}{HTML}{1F2A44}
+\definecolor{roseD}{HTML}{C2185B}\definecolor{roseM}{HTML}{F48FB1}\definecolor{roseL}{HTML}{FDEEF3}
+\definecolor{blueD}{HTML}{1E5AA8}\definecolor{blueM}{HTML}{7FB2E5}\definecolor{blueL}{HTML}{EAF3FC}
+\definecolor{purpD}{HTML}{6A3DB8}\definecolor{purpM}{HTML}{B9A3E6}\definecolor{purpL}{HTML}{F2EDFB}
+\definecolor{greenD}{HTML}{2E8B57}\definecolor{greenL}{HTML}{E6F5EC}
+\definecolor{redD}{HTML}{D64545}\definecolor{redL}{HTML}{FCE8E8}
+\definecolor{orangeD}{HTML}{E07A1F}\definecolor{orangeL}{HTML}{FFF1E0}
+\definecolor{yellowD}{HTML}{D9A400}\definecolor{yellowL}{HTML}{FFF7D6}
+\definecolor{tealD}{HTML}{1F8A8A}\definecolor{tealL}{HTML}{DDF3F2}
+\definecolor{barC}{HTML}{D9A25B}
+\definecolor{grayM}{HTML}{8A94A6}\definecolor{grayL}{HTML}{F1F3F6}
+
+\tikzset{
+  >={Stealth[length=2.2mm,width=1.8mm]},
+  sketch/.style={rounded corners=6pt},
+  panel/.style={sketch,line width=1.1pt},
+  card/.style={sketch,line width=0.8pt,fill=white},
+  chip/.style={rounded corners=4pt,line width=0.7pt,fill=white},
+  title/.style={font=\hand\fontsize{11}{12}\selectfont,text=white,inner xsep=7pt,inner ysep=2.5pt,rounded corners=4pt},
+  lab/.style={font=\hand\fontsize{8.2}{9.2}\selectfont,text=ink,align=center,inner sep=1pt},
+  sm/.style={font=\hand\fontsize{7.2}{8.0}\selectfont,text=ink!85,align=center,inner sep=1pt},
+  hd/.style={font=\hand\fontsize{9.2}{10}\selectfont,align=center,inner sep=1pt},
+  num/.style={circle,fill=#1,text=white,font=\hand\fontsize{8.5}{8.5}\selectfont,inner sep=1.2pt,minimum size=0.36cm},
+  flow/.style={->,line width=1.1pt,rounded corners=4pt},
+  mathL/.style={font=\fontsize{11}{12}\selectfont,text=ink,inner sep=1pt},
+  mathM/.style={font=\fontsize{8}{9}\selectfont,text=ink,inner sep=1pt},
+}
+
+% ---------------- icons ----------------
+\tikzset{
+  okmark/.pic={\fill[greenD] (0,0) circle (0.13);
+    \draw[white,line width=1.1pt,line cap=round,line join=round] (-0.065,0.0)--(-0.012,-0.055)--(0.075,0.055);},
+  nomark/.pic={\fill[redD] (0,0) circle (0.13);
+    \draw[white,line width=1.1pt,line cap=round] (-0.055,-0.055)--(0.055,0.055) (-0.055,0.055)--(0.055,-0.055);},
+  % parallel-jaw gripper holding nothing (opens to the right)
+  gripper/.pic={\draw[ink,line width=0.7pt,fill=grayL,rounded corners=1.5pt] (-0.34,-0.2) rectangle (-0.08,0.2);
+    \draw[ink,line width=0.7pt,fill=grayM!50] (-0.08,0.09) rectangle (0.22,0.15) (-0.08,-0.15) rectangle (0.22,-0.09);
+    \draw[ink,line width=0.7pt,fill=grayM!35] (-0.5,-0.06) rectangle (-0.34,0.06);},
+  % gripper holding a bar that is shifted by delta
+  grasped/.pic={\draw[ink,line width=0.6pt,fill=barC] (-0.05,-0.065) rectangle (0.62,0.065);
+    \draw[ink!50,line width=0.5pt,dashed] (-0.17,-0.065) rectangle (0.5,0.065);
+    \pic {gripper};
+    \draw[orangeD,line width=0.8pt,<->] (-0.17,0.16)--(-0.05,0.16);},
+  % bar sliding in the fingers
+  slip/.pic={\pic {gripper};
+    \draw[ink,line width=0.6pt,fill=barC] (-0.02,-0.065) rectangle (0.65,0.065);
+    \draw[redD,line width=1pt,->] (0.12,0.2)--(0.5,0.2);
+    \foreach \x in {0.2,0.3}{\draw[redD,line width=0.5pt] (\x,0.26)--(\x+0.06,0.26);}},
+  clock/.pic={\draw[ink,line width=0.8pt,fill=white] (0,0) circle (0.22);
+    \foreach \a in {0,90,180,270}{\draw[ink,line width=0.6pt] (\a:0.16)--(\a:0.2);}
+    \draw[ink,line width=0.9pt,line cap=round] (0,0)--(0,0.14) (0,0)--(0.1,-0.05);
+    \fill[orangeD] (0,0) circle (0.03);},
+  stopwatch/.pic={\draw[ink,line width=0.8pt,fill=white] (0,0) circle (0.2);
+    \draw[ink,line width=0.8pt,fill=blueM] (-0.05,0.2) rectangle (0.05,0.27);
+    \fill[blueM!60] (0,0) -- (90:0.17) arc (90:0:0.17) -- cycle;
+    \draw[ink,line width=0.9pt,line cap=round] (0,0)--(0.12,0.06);},
+  wave/.pic={\draw[roseD,line width=1pt,line join=round] plot[smooth,tension=0.6] coordinates
+    {(0,0) (0.08,0.06) (0.16,-0.05) (0.24,0.04) (0.32,-0.02) (0.4,0.03) (0.48,0.22) (0.56,-0.2) (0.64,0.09) (0.72,-0.03) (0.8,0.03)};},
+  gear/.pic={\foreach \a in {0,45,...,315}{\fill[ink,rotate=\a] (-0.045,0.15) rectangle (0.045,0.24);}
+    \draw[ink,line width=0.7pt,fill=blueM] (0,0) circle (0.17); \draw[ink,line width=0.7pt,fill=white] (0,0) circle (0.065);},
+  lock/.pic={\draw[ink,line width=1pt] (-0.09,0.04) -- (-0.09,0.14) arc (180:0:0.09) -- (0.09,0.04);
+    \draw[ink,line width=0.7pt,fill=yellowD,rounded corners=1.5pt] (-0.15,-0.15) rectangle (0.15,0.06);
+    \fill[ink] (0,-0.03) circle (0.028); \draw[ink,line width=0.7pt] (0,-0.03)--(0,-0.1);},
+  cyclearrow/.pic={\draw[tealD,line width=1.2pt,->] (20:0.2) arc (20:300:0.2); \fill[tealD] (0,0) circle (0.04);},
+  bullseye/.pic={\foreach \r/\c in {0.22/redD,0.15/white,0.08/redD}{\draw[ink,line width=0.5pt,fill=\c] (0,0) circle (\r);}},
+  anchor/.pic={\draw[ink,line width=1pt] (0,0.22) circle (0.06);
+    \draw[ink,line width=1.1pt,line cap=round] (0,0.16)--(0,-0.2) (-0.12,0.08)--(0.12,0.08);
+    \draw[ink,line width=1.1pt,line cap=round] (-0.2,-0.04) .. controls (-0.18,-0.2) and (-0.08,-0.24) .. (0,-0.24)
+       .. controls (0.08,-0.24) and (0.18,-0.2) .. (0.2,-0.04);
+    \fill[ink] (-0.2,-0.04)--(-0.26,-0.1)--(-0.15,-0.11)--cycle (0.2,-0.04)--(0.26,-0.1)--(0.15,-0.11)--cycle;},
+  light/.pic={\draw[ink,line width=0.8pt,fill=ink!80,rounded corners=3pt] (-0.13,-0.36) rectangle (0.13,0.36);
+    \fill[redD!35] (0,0.22) circle (0.075); \fill[yellowD!35] (0,0) circle (0.075);
+    \fill[greenD] (0,-0.22) circle (0.08); \fill[white,opacity=0.6] (-0.02,-0.2) circle (0.025);},
+  nnet/.pic={\foreach \i/\n in {0/3,1/4,2/3}{\foreach \j in {1,...,\n}{\coordinate (n\i\j) at (0.32*\i,{0.17*(\j-(\n+1)/2)});}}
+    \foreach \a in {1,2,3}{\foreach \b in {1,2,3,4}{\draw[ink!40,line width=0.35pt] (n0\a)--(n1\b);}}
+    \foreach \a in {1,2,3,4}{\foreach \b in {1,2,3}{\draw[ink!40,line width=0.35pt] (n1\a)--(n2\b);}}
+    \foreach \j in {1,2,3}{\draw[ink,line width=0.5pt,fill=orangeD!70] (n0\j) circle (0.055); \draw[ink,line width=0.5pt,fill=orangeD!70] (n2\j) circle (0.055);}
+    \foreach \j in {1,...,4}{\draw[ink,line width=0.5pt,fill=orangeL] (n1\j) circle (0.055);}},
+  frame/.pic={\draw[ink,line width=0.5pt,fill=white,rounded corners=1pt] (-0.12,-0.09) rectangle (0.12,0.09);
+    \fill[barC] (-0.06,-0.02) rectangle (0.07,0.02);},
+  slider/.pic={\draw[ink!60,line width=1.5pt,line cap=round] (0,0)--(0.6,0);
+    \foreach \x in {0,0.3,0.6}{\draw[ink!70,line width=0.55pt] (\x,-0.08)--(\x,0.08);}
+    \fill[orangeD,draw=ink,line width=0.5pt] (0.38,0) circle (0.085);},
+  shuffle/.pic={\draw[purpD,line width=1pt,->] (-0.22,-0.1) .. controls (0,-0.1) and (0,0.1) .. (0.22,0.1);
+    \draw[purpD,line width=1pt,->] (-0.22,0.1) .. controls (0,0.1) and (0,-0.1) .. (0.22,-0.1);},
+  zero/.pic={\draw[ink,line width=0.8pt,fill=grayL] (0,0) circle (0.18);
+    \node[font=\fontsize{9}{9}\selectfont,text=ink] at (0,0) {$0$};},
+  dice/.pic={\draw[ink,line width=0.7pt,fill=white,rounded corners=2.5pt,rotate=12] (-0.2,-0.2) rectangle (0.2,0.2);
+    \begin{scope}[rotate=12]\foreach \p in {(-0.1,0.1),(0.1,-0.1),(0,0),(-0.1,-0.1),(0.1,0.1)}{\fill[blueD] \p circle (0.032);}\end{scope}},
+  shield/.pic={\draw[ink,line width=0.8pt,fill=greenD] (0,0.24) -- (0.2,0.16) -- (0.18,-0.06) .. controls (0.14,-0.18) and (0.06,-0.24) .. (0,-0.27)
+      .. controls (-0.06,-0.24) and (-0.14,-0.18) .. (-0.18,-0.06) -- (-0.2,0.16) -- cycle;
+    \draw[white,line width=1.2pt,line cap=round,line join=round] (-0.08,0.0)--(-0.02,-0.07)--(0.09,0.07);},
+  approx/.pic={\draw[ink,line width=0.8pt,fill=orangeL] (0,0) circle (0.22);
+    \node[font=\fontsize{12}{12}\selectfont,text=orangeD] at (0,0.01) {$\approx$};},
+  stackx/.pic={\foreach \k in {2,1,0}{\pic at (0.06*\k,0.06*\k) {frame};} \pic[scale=0.75] at (0.2,-0.12) {nomark};},
+}
+
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm]
+\useasboundingbox (0,0) rectangle (18.0,7.95);
+
+% =================== panel frames ===================
+\draw[panel,draw=roseD,fill=roseL]   (0.05,1.02) rectangle (4.85,7.62);
+\draw[panel,draw=blueD,fill=blueL]   (5.0,1.02) rectangle (12.75,7.62);
+\draw[panel,draw=purpD,fill=purpL]   (12.9,1.02) rectangle (17.95,7.62);
+\node[title,fill=roseD]  at (2.45,7.62)  {Problem: where is the bar?};
+\node[title,fill=blueD]  at (8.87,7.62)  {Training-free geometric coordination (ours)};
+\node[title,fill=purpD]  at (15.42,7.62) {Optional residual RL \& controls};
+
+% =================== panel A: problem ===================
+\node[anchor=north west,inner sep=0] (img) at (0.2,7.3) {\includegraphics[width=4.45cm]{../frame_a.png}};
+\draw[ink!70,line width=0.8pt,rounded corners=3pt] (img.south west) rectangle (img.north east);
+\begin{scope}[shift={(img.south west)}, x={($(img.south east)-(img.south west)$)}, y={($(img.north west)-(img.south west)$)}]
+  \draw[orangeD,line width=1pt,dashed] (0.335,0.43) ellipse (0.085 and 0.2);
+  \draw[orangeD,line width=1.1pt,->] (0.47,0.92)--(0.36,0.62);
+  \node[anchor=north west,fill=white,fill opacity=0.88,text opacity=1,inner sep=1.5pt,rounded corners=2pt,
+        font=\hand\fontsize{9}{10}\selectfont,text=orangeD] at (0.42,0.99) {in-hand offset $\delta = \,?$};
+  \node[anchor=south west,fill=white,fill opacity=0.85,text opacity=1,inner sep=1pt,rounded corners=1.5pt,sm] at (0.015,0.03) {giver};
+  \node[anchor=south east,fill=white,fill opacity=0.85,text opacity=1,inner sep=1pt,rounded corners=1.5pt,sm] at (0.985,0.03) {receiver};
+\end{scope}
+% grasp equation with labels
+\draw[card,draw=roseD] (0.2,4.3) rectangle (4.65,5.4);
+\begin{scope}[every node/.style={anchor=base west,inner sep=0pt,font=\fontsize{11}{12}\selectfont,text=ink}]
+\node (g1) at (0.78,4.92) {$p = {}$};
+\node (g2) at (g1.base east) {$p_g + R_g$};
+\node (g3) at (g2.base east) {$\,(c_0 + {}$};
+\node (g4) at (g3.base east) {$\delta$};
+\node (g5) at (g4.base east) {$)$};
+\end{scope}
+\draw[greenD,line width=0.6pt] ($(g2.south west)+(0,-0.06)$)--($(g2.south east)+(0,-0.06)$);
+\node[sm,text=greenD,anchor=north] at ($(g2.south)+(0,-0.08)$) {giver pose: known};
+\draw[redD,line width=0.6pt] ($(g4.south west)+(-0.03,-0.06)$)--($(g4.south east)+(0.03,-0.06)$);
+\node[sm,text=redD,anchor=north] at ($(g4.south)+(0.12,-0.08)$) {hidden};
+\pic[scale=0.8] at (4.47,5.2) {nomark};
+% regimes
+\node[hd,text=roseD] at (2.45,4.05) {four regimes, harder to know $p$};
+\foreach \x/\y/\nm/\ds in {{0.2}/{2.5}/{E1 pose, timing}/{$\pm3$\,cm, $\pm0.45$\,s},
+                               {2.45}/{2.5}/{E2 sensing}/{bias, noise, delay},
+                               {0.2}/{1.15}/{E3 offset}/{$x\in[-7,15]$\,mm},
+                               {2.45}/{1.15}/{E4 slip}/{$0$ to $+8$\,mm}}{
+  \draw[card,draw=roseD] (\x,\y) rectangle (\x+2.2,\y+1.28);
+  \node[lab] at (\x+1.1,\y+0.5) {\nm};
+  \node[sm] at (\x+1.1,\y+0.22) {\ds};}
+\pic at (1.3,3.45) {clock};
+\pic at (3.15,3.42) {wave};
+\pic[scale=0.8] at (1.18,2.08) {grasped};
+\pic[scale=0.8] at (3.4,2.06) {slip};
+
+% =================== panel B: geometric coordination ===================
+% inputs
+\draw[card,draw=blueD] (5.15,5.6) rectangle (7.28,7.3);
+\pic at (5.4,6.86) {gear};
+\node[lab,anchor=west] at (5.65,6.98) {giver joints};
+\node[sm,anchor=west] at (5.65,6.68) {pose $(p_g,R_g)$};
+\pic[scale=0.42] at (5.23,6.06) {wave};
+\node[lab,anchor=west] at (5.65,6.18) {bar sensor};
+\node[sm,anchor=west] at (5.65,5.88) {$y_t$: bias + noise};
+\draw[flow,blueD] (7.28,6.45) -- (7.45,6.45);
+% (1) in-hand estimate
+\draw[card,draw=blueD,line width=1.1pt] (7.45,5.6) rectangle (12.6,7.3);
+\node[num=blueD] at (7.7,7.05) {1};
+\node[hd,text=blueD,anchor=west] at (7.92,7.05) {in-hand estimate $\hat\delta$};
+\draw[chip,draw=grayM] (7.55,5.7) rectangle (8.35,6.8);
+\pic at (7.95,6.5) {lock};
+\node[lab] at (7.95,6.12) {fixed};
+\node[sm] at (7.95,5.86) {$\hat\delta = 0$};
+\draw[chip,draw=blueD,fill=blueL] (8.43,5.7) rectangle (11.35,6.8);
+\pic at (9.07,6.5) {stopwatch};
+\node[lab,anchor=west] at (9.33,6.52) {0.5\,s calibration};
+\node[sm] at (9.89,6.17) {mean over 10 frames of};
+\node[mathM] at (9.89,5.88) {$R_g^{\!\top}(y_t-p_g-R_g c_0)$};
+\draw[chip,draw=tealD,fill=tealL] (11.43,5.7) rectangle (12.5,6.8);
+\pic[scale=0.62] at (11.965,6.63) {cyclearrow};
+\node[lab] at (11.965,6.3) {tracking};
+\node[sm] at (11.965,6.05) {EMA};
+\node[sm] at (11.965,5.85) {$\beta{=}0.05$};
+\draw[flow,blueD] (7.9,5.6) -- (7.9,5.05);
+\node[mathM,text=blueD,anchor=east] at (7.83,5.33) {$\hat p = p_g + R_g(c_0+\hat\delta)$};
+% (2) align  (content centred at x = 6.85)
+\draw[card,draw=blueD] (5.15,3.15) rectangle (8.55,5.05);
+\node[num=blueD] at (5.4,4.8) {2};
+\node[hd,text=blueD,anchor=west] at (5.62,4.8) {align receiver};
+\pic at (6.3,4.42) {bullseye};
+\pic[scale=0.95,xscale=-1] at (7.5,4.42) {gripper};
+\draw[ink!60,line width=0.7pt,dashed,->] (7.0,4.42)--(6.57,4.42);
+\node[mathM] at (6.85,3.98) {$p_{\mathrm{cmd}} = p_{\mathrm{nom}}$};
+\node[mathM] at (6.85,3.68) {$+\;\mathrm{clip}(k\,\Delta g,\pm b) + {\color{orangeD}r_t}$};
+\node[sm] at (6.85,3.35) {$\Delta g = g(\hat p)-p_{\mathrm{nom}}$};
+\draw[flow,blueD] (8.55,4.1) -- (8.75,4.1);
+% (3) shared hold  (centred at x = 9.6)
+\draw[card,draw=blueD] (8.75,3.15) rectangle (10.45,5.05);
+\node[num=blueD] at (9.0,4.8) {3};
+\node[hd,text=blueD,anchor=west] at (9.2,4.8) {hold};
+\pic at (9.6,4.12) {anchor};
+\node[sm] at (9.6,3.6) {both arms hold;};
+\node[sm] at (9.6,3.35) {target anchored};
+\draw[flow,blueD] (10.45,4.1) -- (10.65,4.1);
+% (4) release gate  (centred at x = 11.625)
+\draw[card,draw=greenD,line width=1.1pt] (10.65,3.15) rectangle (12.6,5.05);
+\node[num=greenD] at (10.9,4.8) {4};
+\node[hd,text=greenD,anchor=west] at (11.1,4.8) {release gate};
+\node[sm] at (11.625,4.45) {opens if receiver:};
+\foreach \yy/\tt in {4.17/{$F_{1,2} > 0.2$\,N},3.91/{$v_{\mathrm{rel}} < 3$\,cm/s},3.65/{for $0.15$\,s}}{
+  \pic[scale=0.5] at (10.9,\yy) {okmark};
+  \node[sm,anchor=west] at (11.0,\yy) {\tt};}
+\node[sm,text=greenD] at (11.625,3.35) {else wait: no drop};
+% timeline of one episode (0-6 s, 1.083 cm/s, phase names inside the bar)
+\draw[card,draw=blueD] (5.15,1.15) rectangle (12.6,2.95);
+\node[sm,anchor=west,text=blueD] at (5.25,2.75) {one episode (20\,Hz control)};
+\fill[blueM!70]  (5.7,1.78)  rectangle (6.24,2.14);
+\fill[blueL]     (6.24,1.78) rectangle (7.87,2.14);
+\fill[tealD!40]  (7.87,1.78) rectangle (8.73,2.14);
+\fill[greenD!30] (8.73,1.78) rectangle (8.95,2.14);
+\fill[greenD!50] (8.95,1.78) rectangle (11.12,2.14);
+\draw[ink,line width=0.6pt] (5.7,1.78) rectangle (11.12,2.14);
+\foreach \xa in {6.24,7.87,8.73,8.95}{\draw[white,line width=0.8pt] (\xa,1.79)--(\xa,2.13);}
+\node[sm] at (5.97,1.96) {calib.};
+\node[sm] at (7.05,1.96) {approach};
+\node[sm] at (8.3,1.96) {close};
+\node[sm] at (10.03,1.96) {receiver holds 2\,s};
+\draw[ink,line width=0.7pt,->] (5.7,1.6) -- (12.4,1.6);
+\foreach \s in {0,1,...,6}{\draw[ink,line width=0.6pt] (5.7+1.083*\s,1.55)--(5.7+1.083*\s,1.65);
+   \node[sm,anchor=north] at (5.7+1.083*\s,1.53) {$\s$\,s};}
+\draw[orangeD,line width=0.7pt,pattern=north east lines,pattern color=orangeD] (6.46,2.14) rectangle (7.6,2.24);
+\node[sm,text=orangeD] at (7.03,2.42) {E4 slip};
+\draw[greenD,line width=0.8pt,->] (8.84,2.48) -- (8.84,2.16);
+\node[sm,text=greenD] at (8.84,2.6) {gate opens giver};
+\pic[scale=0.7] at (11.4,1.96) {okmark};
+\node[sm,text=greenD,anchor=west] at (11.55,1.96) {success};
+
+% =================== panel C: residual RL & controls ===================
+% card centre x = 15.425; grid columns at 14.24 and 16.61
+\draw[card,draw=orangeD,line width=1.1pt] (13.05,5.6) rectangle (17.8,7.3);
+\node[hd,text=orangeD] at (15.425,7.05) {PPO residual};
+\pic at (13.47,6.55) {nnet};
+\node[mathL,anchor=west] at (14.3,6.55) {$r_t = 0.02\tanh(a_t)$\,m};
+\node[sm] at (15.425,6.06) {bounded, added in step 2};
+\node[sm] at (15.425,5.8) {obs: 46-D, never sees $\delta$};
+% residual feeds alignment
+\draw[flow,orangeD,dashed] (13.05,5.85) -- (12.83,5.85) -- (12.83,5.25) -- (8.3,5.25) -- (8.3,5.05);
+\node[sm,text=orangeD,fill=blueL,inner sep=1pt] at (10.6,5.25) {$+\,r_t$};
+% input profiles (2 x 2, icon above label)
+\draw[card,draw=purpD] (13.05,3.15) rectangle (17.8,5.05);
+\node[hd,text=purpD] at (15.425,4.8) {input profiles};
+\draw[purpM,line width=0.5pt,dashed] (15.425,3.3) -- (15.425,4.55);
+\pic at (14.24,4.42) {frame};
+\node[sm] at (14.24,4.07) {feed-forward};
+\foreach \k in {3,2,1,0}{\pic at (16.52+0.06*\k,4.33+0.06*\k) {frame};}
+\node[sm] at (16.61,4.07) {history $\times4$};
+\foreach \k in {3,2,1,0}{\pic at (14.15+0.06*\k,3.56+0.06*\k) {frame};}
+\node[sm] at (14.24,3.3) {repeated frame};
+\pic[scale=0.8] at (16.68,3.65) {gripper};
+\pic[scale=0.55] at (16.63,3.65) {nomark};
+\node[sm] at (16.61,3.3) {residual-only};
+% controls (2 x 2, icon above label)
+\draw[card,draw=purpD] (13.05,1.15) rectangle (17.8,2.95);
+\node[hd,text=purpD] at (15.425,2.7) {controls \& evaluation};
+\draw[purpM,line width=0.5pt,dashed] (15.425,1.3) -- (15.425,2.45);
+\pic at (13.94,2.25) {slider};
+\node[sm] at (14.24,1.98) {tuned constant};
+\pic at (16.61,2.25) {shuffle};
+\node[sm] at (16.61,1.98) {frame order};
+\pic[scale=0.8] at (14.24,1.66) {zero};
+\node[sm] at (14.24,1.33) {untrained ckpt};
+\pic[scale=0.8] at (16.47,1.68) {lock};
+\pic[scale=0.7] at (16.76,1.64) {dice};
+\node[sm] at (16.61,1.33) {preregistered, held out};
+
+% =================== findings strip ===================
+\draw[panel,draw=ink!60,fill=grayL] (0.05,0.05) rectangle (17.95,0.9);
+\node[hd,text=ink] at (0.62,0.48) {findings};
+\draw[chip,draw=greenD,fill=greenL] (1.2,0.14) rectangle (5.05,0.82);
+\pic at (1.48,0.48) {shield};
+\node[lab,anchor=west] at (1.75,0.62) {R1 release gate removes drops};
+\node[sm,anchor=west] at (1.75,0.31) {drops: E1 $10.0\%\to0.8\%$, E4 $0$};
+\draw[chip,draw=blueD,fill=blueL] (5.17,0.14) rectangle (9.85,0.82);
+\pic at (5.45,0.48) {bullseye};
+\node[lab,anchor=west] at (5.72,0.62) {R2 the in-hand estimate decides};
+\node[sm,anchor=west] at (5.72,0.31) {calibration $+29.5$\,pp ($+93.0$ at 15\,mm)};
+\draw[chip,draw=orangeD,fill=orangeL] (9.97,0.14) rectangle (13.92,0.82);
+\pic at (10.25,0.48) {approx};
+\node[lab,anchor=west] at (10.52,0.62) {R3 residual $\approx$ tuned constant};
+\node[sm,anchor=west] at (10.52,0.31) {clear gain only on a weak controller};
+\draw[chip,draw=purpD,fill=purpL] (14.03,0.14) rectangle (17.85,0.82);
+\pic at (14.22,0.46) {stackx};
+\node[lab,anchor=west] at (14.6,0.62) {R4 memory: no gain};
+\node[sm,anchor=west] at (14.6,0.31) {history unused, unstable};
+\end{tikzpicture}
+\end{document}
